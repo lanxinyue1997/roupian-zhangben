@@ -96,7 +96,7 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await say('刚才卖的，都列在下面这里', 0); await spot('#recordList', 3000); await clear();
   await say('哪一笔记错了，|点它右边的 × 就删掉了', 0); await wait(1200);
   await tap('#recordList [data-del]', { after: 500, sound: 'del' });
-  await say('删错了？马上点上面的「撤销」，|就找回来了', 0);
+  await say('删错了？点上面的「撤销」|就找回来了', 0);
   await tap('#toast .toast-act', { hint: 1300, after: 2000 });
   await scrollTo('#btnBatch');
   await say('一次卖了好几碗？|点「一次记好几份」', 0); await wait(1000); await tap('#btnBatch', { after: 900 });
