@@ -119,10 +119,12 @@
       bySku: {},          // 每个规格卖了几份
       byProduct: {},      // 每个商品卖了几份（所有规格合计）
       goal: null,         // 今天单独设的目标（没设就用经营中台里的每日目标）
-      hours: null
+      hours: null,        // 这天一共摆了几个小时（各场加起来）
+      hoursBy: {}         // 每场几个小时 { am: 3.5, pm: 4 }；旧版只记了全天的放在 day
     };
     var mainProductId = findProductIdOfSku(settings, settings.mainSkuId);
     var sessionFixedSnap = {};
+    var hoursPick = {};
 
     function sess(k) {
       if (!s.sessions[k]) s.sessions[k] = { revenueFen: 0, estCostFen: 0, fixedFen: 0 };
@@ -169,11 +171,19 @@
         // 出摊记录：记下当时的固定开销（以后改设置，不影响历史）
         sessionFixedSnap[r.session] = r.fixedFen;
       } else if (r.type === 'hours') {
-        s.hours = r.hours;
+        // 同一场填了好几次（或两部手机各填一次）：以最后填的为准
+        var hk = r.slot || 'day';
+        if (!hoursPick[hk] || (r.ts || 0) >= (hoursPick[hk].ts || 0)) hoursPick[hk] = r;
       } else if (r.type === 'goal') {
         s.goal = { type: r.goalType, profitFen: r.profitFen || 0, bowls: r.bowls || 0 }; // 后记的覆盖先记的
       }
     }
+
+    Object.keys(hoursPick).forEach(function (k) {
+      if (!(hoursPick[k].hours > 0)) return;
+      s.hoursBy[k] = hoursPick[k].hours;
+      s.hours = Math.round(((s.hours || 0) + hoursPick[k].hours) * 100) / 100;
+    });
 
     if (Object.keys(s.sessions).length === 0 && opts.assumeSession) sess(opts.assumeSession);
 

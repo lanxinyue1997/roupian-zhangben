@@ -93,7 +93,7 @@ main { padding: 4px 16px 16px; max-width: 560px; margin: 0 auto; }
   display: inline-block; font-size: 12px; line-height: 18px; padding: 0 6px; border-radius: 6px;
   background: rgba(255, 255, 255, .25); color: #fff; font-weight: 700;
 }
-.hero-card .tip { background: rgba(255, 255, 255, .9); color: var(--red); }
+.hero-card .tip { color: rgba(255, 255, 255, .72); }
 
 /* 各商品卖了多少 */
 .pchips { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 12px; scrollbar-width: none; }
@@ -346,15 +346,54 @@ input[type=range] { width: 100%; height: 44px; accent-color: var(--red); backgro
 }
 @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
 
-/* 小感叹号：点一下看说明 */
+/* 小感叹号：灰色细圈、透明底，不抢眼；点一下在下面弹出白底说明框 */
 .tip {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 20px; height: 20px; margin-left: 4px; vertical-align: -3px;
-  border-radius: 50%; border: none; background: var(--gold); color: #3f2606;
-  font-size: 13px; font-weight: 800; line-height: 1; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 17px; height: 17px; margin-left: 4px; vertical-align: .08em;
+  border-radius: 50%; border: 1.4px solid currentColor; background: transparent; color: #b5a69b;
+  font-size: 11px; font-weight: 700; line-height: 1; padding: 0;
   position: relative;
 }
 .tip::after { content: ''; position: absolute; inset: -12px; }
+.tip[aria-expanded="true"] { color: var(--ink); }
+.hero-card .tip[aria-expanded="true"] { color: #fff; }
+.pop {
+  position: fixed; z-index: 60; width: max-content; max-width: min(300px, calc(100vw - 24px));
+  background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 14px;
+  padding: 12px 14px; font-size: 15px; font-weight: 400; line-height: 1.65; text-align: left;
+  white-space: pre-line; line-break: strict;
+  box-shadow: 0 10px 30px rgba(43, 29, 22, .16), 0 2px 6px rgba(43, 29, 22, .08);
+  animation: popIn .14s ease-out;
+}
+.pop::before {
+  content: ''; position: absolute; top: -6px; left: var(--ax, 50%); width: 10px; height: 10px;
+  margin-left: -5px; background: #fff; border-left: 1px solid var(--line); border-top: 1px solid var(--line);
+  transform: rotate(45deg);
+}
+.pop.up::before { top: auto; bottom: -6px; transform: rotate(225deg); }
+@keyframes popIn { from { opacity: 0; transform: translateY(-4px); } }
+
+/* 出摊时长：早市 / 晚市 各一行 [−] 3.5 小时 [+] */
+.card-title small b { color: var(--ink); font-weight: 700; }
+.hrow { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.hrow + .hrow { border-top: 1px solid var(--line); }
+.hname { flex: 1; display: flex; align-items: center; gap: 6px; font-size: 17px; }
+.hname .ic { color: var(--muted); }
+.step {
+  width: 48px; height: 44px; border-radius: 14px; border: none; flex: none;
+  background: var(--red-soft); color: var(--red); display: flex; align-items: center; justify-content: center;
+}
+.step:disabled { background: var(--chip); color: #cdbfb4; }
+.step:active:not(:disabled) { transform: scale(.94); }
+.hval { display: flex; align-items: baseline; justify-content: center; gap: 2px; width: 92px; }
+.hval input {
+  width: 52px; height: 44px; border: none; border-radius: 0; background: none; padding: 0; text-align: right;
+  font-size: 24px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.hval input:focus { outline: none; border-bottom: 2px solid var(--red); }
+.hval input::placeholder { color: #cdbfb4; }
+.hval span { font-size: 14px; color: var(--muted); }
+.hval.zero span { color: #cdbfb4; }
 
 /* ---------- 实测成本 ---------- */
 .mstats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; margin: 10px 0; }
@@ -506,3 +545,7 @@ div.cal-d.today { box-shadow: inset 0 0 0 1.5px var(--red); color: var(--red); }
 .card-title + .bk-row { border-top: none; }
 .bk-row span { color: var(--muted); }
 .bk-row b.up { color: var(--red); }
+
+/* 第七版：层级微调 */
+.card-title + .stock-row, .card-title + .prod-item { border-top: none; }   /* 标题下面不再多一条线 */
+#cSpendRes .big-result, #cPayback .big-result { font-size: 34px; }          /* 计算器：第一张卡的结果最大，后面的退一级 */

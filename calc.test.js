@@ -355,3 +355,20 @@ test('月历：挪月份跨年、每月天数和前面空格', () => {
   assert.strictEqual(C.monthCells('2026-02').dates.length, 28);
   assert.strictEqual(C.monthCells('2026-11').blanks, 0);           // 2026-11-01 是周日
 });
+
+test('出摊时长：早市晚市分开填，加起来算全天；同一场改过以最后一次为准', () => {
+  const records = [
+    { type: 'hours', date: '2026-12-08', slot: 'am', hours: 3, ts: 1 },
+    { type: 'hours', date: '2026-12-08', slot: 'am', hours: 3.5, ts: 5 },    // 后改的
+    { type: 'hours', date: '2026-12-08', slot: 'pm', hours: 4, ts: 2 },
+    { type: 'hours', date: '2026-12-08', slot: 'pm', hours: 9, ts: 3, deleted: true },
+    { type: 'hours', date: '2026-12-07', hours: 6, ts: 1 }                   // 旧版：只记全天
+  ];
+  const d = C.summarizeDay(records, '2026-12-08', settings);
+  assert.equal(d.hours, 7.5);
+  assert.deepEqual(d.hoursBy, { am: 3.5, pm: 4 });
+  const old = C.summarizeDay(records, '2026-12-07', settings);
+  assert.equal(old.hours, 6);
+  assert.deepEqual(old.hoursBy, { day: 6 });
+  assert.equal(C.summarizeDay([], '2026-12-06', settings).hours, null);
+});

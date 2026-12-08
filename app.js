@@ -81,16 +81,52 @@
     return { bySku: bySku, known: known, enough: m.enough, m: m };
   }
 
-  /** 小感叹号：点一下弹出说明 */
-  function tip(text) {
-    return '<button class="tip" data-tip="' + esc(text) + '" aria-label="说明">!</button>';
+  /** 小感叹号：点一下，在它下面弹出白底说明框；点框外面任何地方就关掉 */
+  function tip() {
+    var text = [].slice.call(arguments).filter(Boolean).join('\n');
+    return text ? '<button class="tip" data-tip="' + esc(text) + '" aria-label="说明" aria-expanded="false">!</button>' : '';
   }
+  var pop = null, popFor = null, swallowUntil = 0;
+  function closePop() {
+    if (!pop) return;
+    pop.remove(); pop = null;
+    if (popFor) popFor.setAttribute('aria-expanded', 'false');
+    popFor = null;
+  }
+  function openPop(btn) {
+    closePop();
+    pop = document.createElement('div');
+    pop.className = 'pop'; pop.setAttribute('role', 'tooltip');
+    pop.textContent = btn.dataset.tip;
+    document.body.appendChild(pop);
+    var r = btn.getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    var w = pop.offsetWidth, h = pop.offsetHeight, cx = r.left + r.width / 2;
+    var left = Math.min(Math.max(12, cx - w / 2), vw - w - 12);
+    var below = r.bottom + 10 + h <= vh - 8 || r.top - 10 - h < 8;   // 下面放不下才放到上面
+    pop.style.left = left + 'px';
+    pop.style.top = (below ? r.bottom + 10 : r.top - 10 - h) + 'px';
+    pop.style.setProperty('--ax', Math.min(Math.max(16, cx - left), w - 16) + 'px');
+    if (!below) pop.classList.add('up');
+    popFor = btn; btn.setAttribute('aria-expanded', 'true');
+  }
+  // 手指一按下就关（有的手机点空白处不会触发 click）；这一下点击不再触发下面的按钮，免得误记账
+  document.addEventListener('pointerdown', function (e) {
+    if (!pop || pop.contains(e.target) || e.target.closest('[data-tip]')) return;
+    closePop(); swallowUntil = Date.now() + 700;
+  }, true);
   document.addEventListener('click', function (e) {
     var t = e.target.closest('[data-tip]');
-    if (!t) return;
-    e.stopPropagation(); e.preventDefault();
-    toast(t.dataset.tip, 4500);
+    if (t) {
+      e.stopPropagation(); e.preventDefault();
+      if (popFor === t) closePop(); else openPop(t);
+      return;
+    }
+    if (pop && pop.contains(e.target)) return;
+    if (pop || Date.now() < swallowUntil) { closePop(); swallowUntil = 0; e.stopPropagation(); e.preventDefault(); }
   }, true);
+  window.addEventListener('scroll', closePop, true);
+  window.addEventListener('resize', closePop);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePop(); });
   function buzz() { if (navigator.vibrate) navigator.vibrate(25); }
 
   // 撒红包纸屑（红、金两色）
@@ -261,6 +297,7 @@
       }
     }
     $('board').innerHTML = html;
+    renderHours(day, p.profitFen, est);
 
     // 庆祝：从“没达成”变成“达成”的那一刻
     if (justReached) { confetti(); buzz(); }
@@ -676,6 +713,63 @@
       foldList(items, state.openSales, 'sales');
   }
 
+  // ----- 出摊时长（首页填；账本里点开某一天也能补） -----
+  var HOUR_ROWS = [['am', '早市', 'sun'], ['pm', '晚市', 'moon'], ['day', '全天', 'clock']];
+  function setHours(date, key, h) {
+    S.get().records.forEach(function (x) {
+      if (!x.deleted && x.type === 'hours' && x.date === date && (x.slot || 'day') === key) S.remove(x.id);
+    });
+    if (h > 0) {
+      var rec = { type: 'hours', date: date, hours: h };
+      if (key !== 'day') rec.slot = key;
+      S.add(rec);
+    }
+  }
+  /** 早市、晚市各一行：[−] 3.5 小时 [+]。旧版只填过“全天”的，多一行“全天” */
+  function hoursRows(date) {
+    var by = C.summarizeDay(S.get().records, date, settings()).hoursBy;
+    return '<div class="hrs" data-hdate="' + date + '">' + HOUR_ROWS.filter(function (x) {
+      return x[0] !== 'day' || by.day;
+    }).map(function (x) {
+      var v = by[x[0]] || 0;
+      return '<div class="hrow"><span class="hname">' + I.svg(x[2], 18) + x[1] + '</span>' +
+        '<button class="step" data-hstep="-1" data-hk="' + x[0] + '" aria-label="' + x[1] + '少半小时"' + (v ? '' : ' disabled') + '>' + I.svg('minus', 20, 2.4) + '</button>' +
+        '<label class="hval' + (v ? '' : ' zero') + '"><input inputmode="decimal" data-hin="' + x[0] + '" value="' + (v || '') + '" placeholder="0" aria-label="' + x[1] + '几个小时"><span>小时</span></label>' +
+        '<button class="step" data-hstep="1" data-hk="' + x[0] + '" aria-label="' + x[1] + '多半小时">' + I.svg('plus', 20, 2.4) + '</button></div>';
+    }).join('') + '</div>';
+  }
+  function afterHours(wrap) {
+    var date = wrap.dataset.hdate;
+    if (wrap.closest('#sheet') && window.Ledger) { window.Ledger.render(); window.Ledger.openDay(date); }
+    else refreshPage();
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-hstep]'); if (!b) return;
+    var wrap = b.closest('.hrs'), key = b.dataset.hk;
+    var by = C.summarizeDay(S.get().records, wrap.dataset.hdate, settings()).hoursBy;
+    var h = Math.max(0, Math.min(16, (by[key] || 0) + Number(b.dataset.hstep) * 0.5));
+    h = Math.round(h * 2) / 2;
+    setHours(wrap.dataset.hdate, key, h);
+    afterHours(wrap);
+  });
+  document.addEventListener('change', function (e) {
+    var inp = e.target.closest('[data-hin]'); if (!inp) return;
+    var h = Math.round(Number(inp.value || 0) * 10) / 10;
+    if (!(h >= 0) || h > 16) { toast('请填 0 到 16 之间的小时数'); inp.value = ''; return; }
+    setHours(inp.closest('.hrs').dataset.hdate, inp.dataset.hin, h);
+    afterHours(inp.closest('.hrs'));
+  });
+
+  function renderHours(day, profitFen, est) {
+    var right = '';
+    if (day.hours > 0) {
+      right = '共 ' + day.hours + ' 小时' + (profitFen > 0 ? ' · 时薪' + (est ? '约 ' : ' ') + '<b>' + yuan(Math.round(profitFen / day.hours)) + '</b>' : '');
+    }
+    $('hoursCard').innerHTML = '<div class="card-title">' + I.svg('clock', 20) + '出摊时长' +
+      tip('每一场从出摊到收摊摆了几个小时，按 + 一下加半小时，也可以直接填。', '填了就自动算时薪：今天赚的 ÷ 小时数。记得久了，能看出哪天、哪一场最划算，好安排出摊和休息。') +
+      '<small>' + right + '</small></div>' + hoursRows(today());
+  }
+
   // 删除（卖的和买的共用）：不弹确认框，直接删，底部提示“已删除 xxx”后自动淡出
   document.getElementById('page-today').addEventListener('click', function (e) {
     var f = e.target.closest('[data-fold]');
@@ -750,9 +844,10 @@
     }
   });
 
-  function costTip(skuId) {
+  /** 成本还不准时要补充的一句（和算式合在同一个感叹号里） */
+  function costNote(skuId) {
     var ci = costInfo();
-    return !ci.known[skuId] ? tip(TIP_NODATA) : (!ci.enough ? tip(TIP_SHORT) : '');
+    return !ci.known[skuId] ? TIP_NODATA : (!ci.enough ? TIP_SHORT : '');
   }
 
   function updateCalc() {
@@ -766,8 +861,8 @@
     $('cResult').innerHTML =
       '<div class="big-result' + (profit < 0 ? ' neg' : '') + '">' + yuan(profit) + '</div>' +
       '<div class="center muted small">每' + esc(unit) + '赚 ' + yuan(margin) +
-      tip(c.n + ' ' + unit + ' × 每' + unit + '赚 ' + yuan(margin) + ' = ' + yuan(profit) + '。每' + unit + '赚 = 售价 ' + yuan(price) + ' − 单份成本 ' + yuan(cost) + '。') +
-      costTip(f.sku.id) + '</div>';
+      tip(c.n + ' ' + unit + ' × 每' + unit + '赚 ' + yuan(margin) + ' = ' + yuan(profit) + '。每' + unit + '赚 = 售价 ' + yuan(price) + ' − 单份成本 ' + yuan(cost) + '。',
+        costNote(f.sku.id)) + '</div>';
     updateBreak();
   }
 
@@ -811,8 +906,9 @@
       '标了“给哪个商品买”的钱算给那个商品，“通用”的按营业额比例分摊；每个规格的成本 = 售价 × 这个商品的成本率（大碗卖得贵，算它用料也多）。' +
       (cats.length ? '这段时间：' + cats.map(function (k) { return catName(k) + ' ' + yuan(m.byCategory[k]); }).join('，') + '。' : '') +
       (m.oneTimeFen ? '另有一次性支出 ' + yuan(m.oneTimeFen) + '，不算进单份成本。' : '摊车、招牌这类一次性支出不算进单份成本。');
-    var html = '<div class="card-title">' + I.svg('chart', 20) + '单份成本' + tip(how) +
-      (m.days && !ci.enough ? '<span class="warn-tag">仅预估</span>' + tip(TIP_SHORT) : '') + '</div>' +
+    var thin = m.days && !ci.enough;
+    var html = '<div class="card-title">' + I.svg('chart', 20) + '单份成本' +
+      (thin ? '<span class="warn-tag">仅预估</span>' : '') + tip(thin ? TIP_SHORT : '', how) + '</div>' +
       '<div class="mini-seg four" id="mRange">' + [[7, '7天'], [14, '14天'], [30, '30天'], [0, '全部']].map(function (x) {
         return '<button data-r="' + x[0] + '"' + (n === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>';
       }).join('') + '</div>';
@@ -1080,7 +1176,7 @@
   window.App = {
     $: $, esc: esc, yuan: yuan, today: today, settings: settings, toast: toast, hhmm: hhmm,
     costInfo: costInfo, catName: catName, openSheet: openSheet, closeSheet: closeSheet, purchaseText: purchaseText, unitOfProduct: unitOfProduct,
-    mainUnit: mainUnit, tip: tip, ic: I.svg, mascot: I.mascot, TIP_SHORT: TIP_SHORT, needBackup: needBackup, daysSinceBackup: daysSinceBackup,
+    mainUnit: mainUnit, tip: tip, hoursRows: hoursRows, ic: I.svg, mascot: I.mascot, TIP_SHORT: TIP_SHORT, needBackup: needBackup, daysSinceBackup: daysSinceBackup,
     show: function (p) { show(p); }
   };
 

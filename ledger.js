@@ -83,7 +83,7 @@
       kv('出摊', t.operatingDays + ' 天') +
       kv('日均', t.avgBowls + ' ' + esc(A.mainUnit())) +
       kv('时薪', t.hourlyFen === null ? '—' : yuan(t.hourlyFen),
-        tip(t.hourlyFen === null ? '在日历上点开某一天，填一下出摊干了几个小时，就能算时薪。' : '按填了时长的 ' + t.hours + ' 小时算：经营利润 ÷ 小时数。')) +
+        tip(t.hourlyFen === null ? '在首页「出摊时长」填每场摆了几个小时，就能算时薪。以前的日子，在日历上点开那天补填。' : '按填了时长的 ' + t.hours + ' 小时算：经营利润 ÷ 小时数。')) +
       '</div></div>';
   }
   function kv(k, v, extra) {
@@ -245,8 +245,7 @@
     }
 
     // 出摊时长 → 时薪
-    html += '<div class="hours"><label>这天干了几个小时</label>' +
-      '<input inputmode="decimal" id="hoursInput" value="' + (d.hours || '') + '" placeholder="例如 6.5"></div>';
+    html += '<div class="dd-sub">出摊时长</div>' + A.hoursRows(date);
     if (d.hours > 0) {
       html += d.realProfitFen > 0
         ? '<div class="cheer">辛苦了 ' + d.hours + ' 小时，相当于时薪 ' + yuan(Math.round(d.realProfitFen / d.hours)) + '</div>'
@@ -256,14 +255,6 @@
     A.openSheet(html);
 
     $('dayClose').onclick = A.closeSheet;
-    $('hoursInput').onchange = function () {
-      var h = Math.round(Number(this.value || 0) * 10) / 10;
-      if (!(h >= 0) || h > 24) { A.toast('请填 0 到 24 之间的小时数'); return; }
-      S.get().records.forEach(function (x) { if (!x.deleted && x.type === 'hours' && x.date === date) S.remove(x.id); });
-      if (h > 0) S.add({ type: 'hours', date: date, hours: h });
-      render();
-      openDay(date);
-    };
   }
 
   // ---------- 早晚市对比 ----------
@@ -322,5 +313,5 @@
     if (e.target.closest('#goBackup')) A.show('shop');
   });
 
-  window.Ledger = { render: render };
+  window.Ledger = { render: render, openDay: openDay };
 })();
