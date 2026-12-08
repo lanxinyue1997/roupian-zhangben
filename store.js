@@ -162,11 +162,15 @@
 
   // ---------- 备份 ----------
 
-  /** 导出：整份数据变成一段文字（JSON），顺便记下备份时间 */
+  /** 导出：整份数据变成一段文字（JSON） */
   function exportText() {
+    return JSON.stringify(data);
+  }
+
+  /** 真的发出去/存下来之后，才记下备份时间（取消分享不算） */
+  function markBackup() {
     data.lastBackupTs = Date.now();
     save();
-    return JSON.stringify(data);
   }
 
   /** 检查一份备份是不是我们的格式 */
@@ -223,7 +227,7 @@
 
   root.Store = {
     clearRecords: clearRecords,
-    exportText: exportText, parseBackup: parseBackup, mergeRecords: mergeRecords, importBackup: importBackup,
+    exportText: exportText, markBackup: markBackup, parseBackup: parseBackup, mergeRecords: mergeRecords, importBackup: importBackup,
     load: load, save: save, uid: uid, defaultSku: defaultSku,
     get: function () { return data; },
     add: add, remove: remove, undoLast: undoLast, setStock: setStock, getStock: getStock

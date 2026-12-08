@@ -341,3 +341,17 @@ test('回本进度：设备 + 一次性支出 vs 累计经营利润', () => {
   assert.equal(p.daysLeft, 4);                 // 4500 / 1250 = 3.6 → 4 天
   assert.equal(p.reached, false);
 });
+
+test('月历：挪月份跨年、每月天数和前面空格', () => {
+  assert.strictEqual(C.shiftMonth('2026-12', 1), '2027-01');
+  assert.strictEqual(C.shiftMonth('2026-01', -1), '2025-12');
+  assert.strictEqual(C.shiftMonth('2026-03', -14), '2025-01');
+  const dec = C.monthCells('2026-12');            // 2026-12-01 是周二
+  assert.strictEqual(dec.blanks, 2);
+  assert.strictEqual(dec.dates.length, 31);
+  assert.strictEqual(dec.from, '2026-12-01');
+  assert.strictEqual(dec.to, '2026-12-31');
+  assert.strictEqual(C.monthCells('2028-02').dates.length, 29);   // 闰年
+  assert.strictEqual(C.monthCells('2026-02').dates.length, 28);
+  assert.strictEqual(C.monthCells('2026-11').blanks, 0);           // 2026-11-01 是周日
+});

@@ -429,12 +429,35 @@
     };
   }
 
+  // ---------- 月历（账本页的日历） ----------
+
+  /** '2026-12' 往前/往后挪 n 个月 */
+  function shiftMonth(ym, n) {
+    var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)) - 1 + n;
+    y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+    return y + '-' + (m < 9 ? '0' : '') + (m + 1);
+  }
+
+  /**
+   * 一个月的日历格子（周日开头，和股票软件一样）：
+   * 前面空几格 + 每一天的日期，返回 { blanks, dates: ['2026-12-01', ...], from, to }
+   */
+  function monthCells(ym) {
+    var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
+    var blanks = new Date(y, m - 1, 1).getDay();
+    var n = new Date(y, m, 0).getDate();
+    var dates = [];
+    for (var d = 1; d <= n; d++) dates.push(ym + '-' + (d < 10 ? '0' + d : d));
+    return { blanks: blanks, dates: dates, from: dates[0], to: dates[n - 1] };
+  }
+
   var Calc = {
     toFen: toFen, fmt: fmt, ceilDiv: ceilDiv,
     skuCostFen: skuCostFen, breakEvenBowls: breakEvenBowls, profitFor: profitFor,
     sessionFixedFen: sessionFixedFen, summarizeDay: summarizeDay, progress: progress,
     findSku: findSku, skuLabel: skuLabel, measuredCosts: measuredCosts, dateMinus: dateMinus,
-    rangeOf: rangeOf, summarizeRange: summarizeRange, payback: payback
+    rangeOf: rangeOf, summarizeRange: summarizeRange, payback: payback,
+    shiftMonth: shiftMonth, monthCells: monthCells
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Calc; // 给测试用
