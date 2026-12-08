@@ -30,3 +30,10 @@ test('认出不是备份的文件', () => {
   assert.equal(ok.first, '2026-12-01');
   assert.equal(ok.last, '2026-12-05');
 });
+
+test('删错了撤销：找回来以后，合并备份时“找回”比“删除”新', () => {
+  const deleted = [{ id: 'a', ts: 1, qty: 1, deleted: true, deletedTs: 5 }];
+  const restored = [{ id: 'a', ts: 1, qty: 1, changedTs: 8 }];
+  assert.equal(S.mergeRecords(deleted, restored).records[0].deleted, undefined);
+  assert.equal(S.mergeRecords(restored, deleted).records[0].changedTs, 8);   // 旧的删除不会盖掉
+});

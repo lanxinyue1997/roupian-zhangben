@@ -7,6 +7,15 @@
   var C = window.Calc, S = window.Store, I = window.Icons;
   S.load();
 
+  // 版本号：和 sw.js 里的 VERSION 一起改（calc.test.js 会检查两边一致）
+  var VERSION = 'v9';
+  // 出错时记下来（跟着备份文件一起导出），家里人说“坏了”时能查到是哪里
+  function logErr(msg, where) {
+    S.logError({ ts: Date.now(), ver: VERSION, msg: String(msg || '').slice(0, 300), where: String(where || '').slice(0, 200), page: (state && state.page) || '' });
+  }
+  window.addEventListener('error', function (e) { logErr(e.message, (e.filename || '').split('/').pop() + ':' + e.lineno); });
+  window.addEventListener('unhandledrejection', function (e) { logErr(e.reason && (e.reason.message || e.reason), 'promise'); });
+
   var SESSION_NAME = { am: '早市', pm: '晚市' };
   // 采购分类：[编号, 名字, 图标]
   var PURCHASE_CATS = [
@@ -50,15 +59,22 @@
   function label(p, s) { return C.skuLabel(p, s); }
 
   // 底部小提示：出现 → 停一会儿 → 自动淡出
-  var toastTimer;
-  function toast(msg, ms) {
+  // act = { label: '撤销', fn: 点了之后做什么 }：提示条上带一个按钮
+  var toastTimer, toastAct = null;
+  function toast(msg, ms, act) {
     var t = $('toast');
-    t.textContent = msg;
+    toastAct = act || null;
+    t.innerHTML = '<span>' + esc(msg) + '</span>' + (act ? '<button type="button" class="toast-act">' + esc(act.label) + '</button>' : '');
+    t.classList.toggle('act', !!act);
     t.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(hideToast, ms || 1800);
   }
-  function hideToast() { $('toast').classList.remove('show'); }
+  function hideToast() { var t = $('toast'); t.classList.remove('show'); t.classList.remove('act'); toastAct = null; }
+  $('toast').addEventListener('click', function (e) {
+    if (!e.target.closest('.toast-act') || !toastAct) return;
+    var fn = toastAct.fn; hideToast(); fn();
+  });
 
   // ---------- 单份成本：全 App 统一用账本实测 ----------
   var TIP_SHORT = '经营时间不足，成本仅预估。要至少 3 天营业、并且记了采购，算出来的成本才准，记得越久越准。';
@@ -406,24 +422,79 @@
     renderToday();
   });
 
+  /** 卖货方块：上面是规格图标和名字，下面是 +1 和已卖几份。碗按价格从便宜到贵画小、中、大 */
+  function skuTile(p, s, day, rank, n) {
+    var sold = day.bySku[s.id] ? day.bySku[s.id].qty : 0;
+    var multi = p.skus.length > 1;
+    var nm = multi && s.name && s.name !== '默认' ? s.name : p.name;
+    var icon = I.forProduct(p.name);
+    var size = icon === 'soup' && n > 1 ? Math.round(22 + 12 * rank / (n - 1)) : 30;
+    return '<button class="sku-tile" data-sku="' + s.id + '" aria-label="卖出 1 ' + esc(p.unit || '份') + esc(nm) + '，已卖 ' + sold + '">' +
+      '<span class="st-top"><span class="st-ic">' + I.svg(icon, size) + '</span><span class="st-n' + (nm.length >= 4 ? ' long' : '') + '">' + esc(nm) + '</span></span>' +
+      '<span class="st-plus">+1</span>' +
+      '<span class="st-cnt">已卖 <b>' + sold + '</b></span></button>';
+  }
   function renderQuick(day) {
-    var html = '', first = true;
+    var groups = [], singles = [];
     settings().products.forEach(function (p) {
       if (p.mode !== 'sell' || !p.skus.length) return;
-      var cols = Math.min(p.skus.length, 3);
-      html += '<div class="prod-row"><div class="prod-name">' + esc(p.name) + (first ? '<small>卖一份，点一下</small>' : '') + '</div>' +
-        '<div class="plus-grid' + (p.skus.length === 1 ? ' one' : '') + '" style="grid-template-columns:repeat(' + cols + ',1fr)">';
-      first = false;
-      p.skus.forEach(function (s) {
-        var sold = day.bySku[s.id] ? day.bySku[s.id].qty : 0;
-        var nm = s.name && s.name !== '默认' ? s.name : (p.unit || '份');
-        html += '<button class="plus" data-sku="' + s.id + '"><span class="pl">+1' + esc(nm) + '</span>' +
-          '<span class="cnt">已卖 ' + sold + '</span></button>';
-      });
-      html += '</div></div>';
+      if (p.skus.length > 1) groups.push(p); else singles.push(p);
     });
-    if (!html) html = '<div class="card empty">还没有“现卖现记”的商品，去「经营中台」添加。</div>';
+    if (!groups.length && !singles.length) {
+      $('quickButtons').innerHTML = '<div class="card empty">还没有“现卖现记”的商品，去「经营中台」添加。</div>'; return;
+    }
+    var html = '<div class="sell-head"><span>卖一份，点一下</span>' +
+      '<button class="gear" id="btnPrices" aria-label="设置单价">' + I.svg('gear', 22) + '</button></div>';
+    groups.forEach(function (p) {
+      var order = p.skus.slice().sort(function (a, b) { return a.priceFen - b.priceFen; });
+      html += '<div class="prod-row"><div class="prod-name">' + esc(p.name) + '</div><div class="sku-grid">' +
+        p.skus.map(function (s) { return skuTile(p, s, day, order.indexOf(s), p.skus.length); }).join('') + '</div></div>';
+    });
+    // 只有一种规格的商品（小笼包、豆浆…）放在一排，不再单独写商品名
+    if (singles.length) {
+      html += '<div class="prod-row"><div class="sku-grid">' +
+        singles.map(function (p) { return skuTile(p, p.skus[0], day, 0, 1); }).join('') + '</div></div>';
+    }
     $('quickButtons').innerHTML = html;
+  }
+
+  // 齿轮：快速改每个规格的单价
+  function openPriceSheet() {
+    var st = settings();
+    var html = '<h3>设置单价' + tip('改了以后，新记的账按新价格算；以前记的账不变。') + '</h3>';
+    st.products.forEach(function (p) {
+      if (!p.skus.length) return;
+      if (p.skus.length > 1) html += '<div class="dd-sub">' + esc(p.name) + '</div>';
+      p.skus.forEach(function (s) {
+        var nm = s.name && s.name !== '默认' ? s.name : p.name;
+        html += '<div class="price-row"><label for="pr_' + s.id + '">' + esc(nm) + '</label>' +
+          '<div class="money-in"><span>¥</span><input id="pr_' + s.id + '" data-price="' + s.id + '" inputmode="decimal" autocomplete="off" value="' + yuanInput(s.priceFen) + '"></div>' +
+          '<small>/' + esc(p.unit || '份') + '</small></div>';
+      });
+    });
+    html += '<div class="inline2" style="margin-top:16px">' +
+      '<button class="btn btn-ghost big" id="prCancel">取消</button>' +
+      '<button class="btn btn-red big" id="prOk">保存</button></div>' +
+      '<button class="link-btn wide-link" id="prMore">加规格、改名字，去「经营中台」</button>';
+    openSheet(html);
+    $('prCancel').onclick = closeSheet;
+    $('prMore').onclick = function () { closeSheet(); show('shop'); };
+    $('prOk').onclick = function () {
+      var inputs = $('sheet').querySelectorAll('[data-price]'), vals = {}, bad = null;
+      inputs.forEach(function (inp) {
+        var fen = C.toFen(inp.value);
+        if (bad === null && (isNaN(fen) || fen <= 0)) bad = inp;
+        vals[inp.dataset.price] = fen;
+      });
+      if (bad) { toast(bad.closest('.price-row').querySelector('label').textContent + ' 的价格要大于 0'); bad.focus(); return; }
+      var changed = 0;
+      st.products.forEach(function (p) { p.skus.forEach(function (s) {
+        if (vals[s.id] !== undefined && vals[s.id] !== s.priceFen) { s.priceFen = vals[s.id]; changed++; }
+      }); });
+      S.save(); closeSheet();
+      toast(changed ? '单价已保存' : '价格没有变');
+      renderToday();
+    };
   }
 
   function addSale(product, sku, qty) {
@@ -437,7 +508,8 @@
   }
 
   $('quickButtons').addEventListener('click', function (e) {
-    var b = e.target.closest('.plus'); if (!b) return;
+    if (e.target.closest('#btnPrices')) { openPriceSheet(); return; }
+    var b = e.target.closest('.sku-tile'); if (!b) return;
     var f = C.findSku(settings(), b.dataset.sku); if (!f) return;
     addSale(f.product, f.sku, 1);
     var nb = $('quickButtons').querySelector('[data-sku="' + f.sku.id + '"]');
@@ -445,20 +517,13 @@
     toast('+1 ' + label(f.product, f.sku));
   });
 
-  $('btnUndo').addEventListener('click', function () {
-    var r = S.undoLast(today(), state.session);
-    if (!r) { toast('这一场还没有可以撤销的记录'); return; }
-    toast('已撤销：' + describe(r));
-    renderToday();
-  });
-
   $('btnExtra').addEventListener('click', function () {
     openAmountSheet({
-      title: '补记营业额（' + SESSION_NAME[state.session] + '）',
-      hint: '忘了点、或者卖了别的东西，直接把金额补上。会加到今天的营业额里。',
+      title: '直接登记营业额（' + SESSION_NAME[state.session] + '）',
+      hint: '忘了点、或者卖了别的，直接填金额，会加进今天的营业额。',
       onSave: function (fen) {
         S.add({ type: 'extra', date: today(), session: state.session, amountFen: fen });
-        toast('已补记 ' + yuan(fen)); renderToday();
+        toast('已登记营业额 ' + yuan(fen)); renderToday();
       }
     });
   });
@@ -563,8 +628,8 @@
       var sold = r ? Math.max(0, r.brought - r.left) : 0;
       html += '<div class="stock-row"><b>' + esc(label(x.product, x.sku)) + '</b> <span class="muted">' + yuan(x.sku.priceFen) + '/个</span>' +
         '<div class="stock-inputs">' +
-        '<div><label>带了几个</label><input inputmode="numeric" data-stock="' + x.sku.id + '" data-f="brought" value="' + (brought === '' ? '' : brought) + '"></div>' +
-        '<div><label>剩下几个</label><input inputmode="numeric" data-stock="' + x.sku.id + '" data-f="left" value="' + (left === '' ? '' : left) + '"></div>' +
+        '<div><label for="sb_' + x.sku.id + '">带了几个</label><input id="sb_' + x.sku.id + '" inputmode="numeric" data-stock="' + x.sku.id + '" data-f="brought" value="' + (brought === '' ? '' : brought) + '"></div>' +
+        '<div><label for="sl_' + x.sku.id + '">剩下几个</label><input id="sl_' + x.sku.id + '" inputmode="numeric" data-stock="' + x.sku.id + '" data-f="left" value="' + (left === '' ? '' : left) + '"></div>' +
         '</div><div style="margin-top:6px">卖了 <b>' + sold + '</b> 个 = <b>' + yuan(sold * x.sku.priceFen) + '</b>' +
         (r && r.left > r.brought ? ' <span style="color:var(--red)">剩下的比带的还多？检查一下</span>' : '') + '</div></div>';
     });
@@ -695,7 +760,7 @@
   // ----- 今天卖的 -----
   function describe(r) {
     if (r.type === 'sale') return r.qty + ' ' + unitOfProduct(r.productId) + ' ' + r.productName + (r.skuName && r.skuName !== '默认' ? '·' + r.skuName : '');
-    if (r.type === 'extra') return '补记营业额';
+    if (r.type === 'extra') return '登记营业额';
     return '';
   }
   function renderRecords() {
@@ -783,9 +848,11 @@
     var r = S.get().records.find(function (x) { return x.id === b.dataset.del; });
     if (!r) return;
     var text = r.type === 'purchase' ? purchaseText(r) + ' ' + yuan(r.amountFen)
-      : r.type === 'extra' ? '补记营业额 ' + yuan(r.amountFen) : describe(r);
+      : r.type === 'extra' ? '登记营业额 ' + yuan(r.amountFen) : describe(r);
     S.remove(r.id);
-    toast('已删除 ' + text, 2200);
+    toast('已删除 ' + text, 5000, { label: '撤销', fn: function () {
+      S.restore(r.id); renderToday(); toast('已找回 ' + text);
+    } });
     renderToday();
   });
 
@@ -806,7 +873,7 @@
         var short = x.product.skus.length > 1 && x.sku.name && x.sku.name !== '默认' ? x.sku.name : x.product.name;
         return '<button data-csku="' + x.sku.id + '"' + (x.sku.id === c.skuId ? ' class="on"' : '') + '>' + esc(short) + '</button>';
       }).join('') + '</div>' +
-      '<div class="calc-n">卖<input id="cN" inputmode="numeric" value="' + c.n + '"><span id="cUnit"></span></div>' +
+      '<div class="calc-n">卖<input id="cN" inputmode="numeric" aria-label="卖几份" value="' + c.n + '"><span id="cUnit"></span></div>' +
       '<input type="range" id="cRange" min="0" max="150" value="' + Math.min(c.n, 150) + '" aria-label="卖几份">' +
       '<div id="cResult"></div></div>' +
 
@@ -974,6 +1041,9 @@
       tip('开张时买设备花的钱，用来算账本页的回本进度。以后再买摊车、打广告，在「今日」记一笔时选「一次性成本」，会自动加进回本进度。') + '</div>' +
       '<div class="money-in"><span>¥</span><input inputmode="decimal" data-act="equip" value="' + yuanInput(st.equipmentFen) + '" placeholder="开张设备花了多少" aria-label="开张设备花了多少钱"></div></div>' +
       '<div class="card" id="backupCard"></div>';
+    var errs = (S.get().errors || []).length;
+    html += '<div class="ver-line">摆摊账本 ' + VERSION +
+      (errs ? ' · 记到 ' + errs + ' 次出错' + tip('出错的记录会跟着备份文件一起导出。遇到问题时，把备份发给帮你弄账本的人，就能查到是哪里出错。') : '') + '</div>';
 
     $('page-shop').innerHTML = html;
     renderBackup();

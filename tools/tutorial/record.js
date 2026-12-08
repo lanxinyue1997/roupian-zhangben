@@ -88,22 +88,26 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await chapter(2, '卖一份，点一下', '最常用的就是这几个红按钮');
   await scrollTo('#sessionSeg', 'start');
   await say('先看一下，现在是|「早市」还是「晚市」', 0); await spot('#sessionSeg', 1600); await tap('#sessionSeg [data-s=am]', { after: 900 }); await clear();
-  await say('卖出一碗中碗，|就点一下「+1中碗」', 0); await wait(1200);
-  await tap('[data-sku=s2]', { after: 900 });
+  await say('卖出一碗中碗，|就点「中碗」下面的「+1」', 0); await wait(1400);
+  await tap('[data-sku=s2] .st-plus', { after: 900 });
   await say('点一下，就记上一碗。|卖几碗，点几下', 0);
-  await tap('[data-sku=s2]', { hint: 500, after: 500 }); await tap('[data-sku=s1]', { hint: 500, after: 500 }); await tap('[data-sku=s4]', { hint: 600, after: 1200 });
+  await tap('[data-sku=s2] .st-plus', { hint: 500, after: 500 }); await tap('[data-sku=s1] .st-plus', { hint: 500, after: 500 }); await tap('[data-sku=s4] .st-plus', { hint: 600, after: 1200 });
   await scrollTo('#recordList');
   await say('刚才卖的，都列在下面这里', 0); await spot('#recordList', 3000); await clear();
-  await scrollTo('#btnUndo');
-  await say('点错了？点「撤销」，|最后一笔就去掉了', 0); await wait(1200); await tap('#btnUndo', { after: 1600 });
-  await say('哪一笔记错了，|点它右边的 × 也能删', 0); await wait(800);
-  await scrollTo('#recordList');
-  await tap('#recordList [data-del]', { after: 1800, sound: 'del' });
+  await say('哪一笔记错了，|点它右边的 × 就删掉了', 0); await wait(1200);
+  await tap('#recordList [data-del]', { after: 500, sound: 'del' });
+  await say('删错了？马上点上面的「撤销」，|就找回来了', 0);
+  await tap('#toast .toast-act', { hint: 1300, after: 2000 });
   await scrollTo('#btnBatch');
   await say('一次卖了好几碗？|点「一次记好几份」', 0); await wait(1000); await tap('#btnBatch', { after: 900 });
   await say('填上几份，|再点下面的红按钮记上', 0);
   await tap('#qtyInput', { hint: 700, after: 300 }); await type('5'); await wait(900);
   await tap('#batchOk', { after: 1800 });
+  await scrollTo('#btnExtra');
+  await say('卖了别的、或者忘了点？|点「直接登记营业额」', 0); await wait(1000); await tap('#btnExtra', { after: 800 });
+  await say('填上金额，点「记上」', 0);
+  await tap('#amtInput', { hint: 600, after: 200 }); await type('20'); await wait(700);
+  await tap('#amtOk', { after: 1600 });
 
   // 第 3 课：目标
   await chapter(3, '定个今天的目标', '看着进度条，越卖越有劲');
@@ -169,11 +173,14 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await wait(800); await page.evaluate(([x, y]) => ripple(x, y), ph); await page.mouse.click(ph[0], ph[1]); ev('tap'); await wait(1200);
 
   // 第 9 课：经营中台 + 备份
-  await chapter(9, '改价格，存备份', '在「经营中台」里');
-  await say('价格变了，点「经营中台」', 0); await wait(800); await tap('.tabbar [data-page=shop]', { after: 900 });
-  await say('点开要改的东西', 0); await tap('[data-act=ptoggle][data-p="0"]', { after: 1000 });
-  await say('在这里改价格，|*改完自动保存*', 0); await spot('.prod-edit', 3400); await clear();
-  await tap('[data-act=ptoggle][data-p="0"]', { hint: 600, after: 800 });
+  await chapter(9, '改价格，存备份', '两件小事，都很简单');
+  await tap('.tabbar [data-page=today]', { hint: 600, after: 700 });
+  await scrollTo('.sell-head', 'start');
+  await say('价格变了，点右上角的*齿轮*', 0); await wait(1000); await tap('#btnPrices', { after: 1000 });
+  await say('改好价格，点「保存」', 0);
+  await frame.fill('#pr_s1', ''); await tap('#pr_s1', { hint: 600, after: 200 }); await type('11'); await wait(700);
+  await tap('#prOk', { after: 1500 });
+  await say('点「经营中台」，找到备份', 0); await wait(600); await tap('.tabbar [data-page=shop]', { after: 900 });
   await scrollTo('#btnExport');
   await say('最重要的一件事：|*每天存一份备份*', 0); await spot('#btnExport', 2800); await clear();
   await say('点「导出备份」，|发到微信「文件传输助手」', 0); await spot('#btnExport', 3600); await clear();

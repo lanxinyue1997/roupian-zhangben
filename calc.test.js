@@ -372,3 +372,10 @@ test('出摊时长：早市晚市分开填，加起来算全天；同一场改�
   assert.deepEqual(old.hoursBy, { day: 6 });
   assert.equal(C.summarizeDay([], '2026-12-06', settings).hours, null);
 });
+
+test('版本号：app.js 和 sw.js 写的是同一个', () => {
+  const fs = require('node:fs');
+  const a = fs.readFileSync(__dirname + '/app.js', 'utf8').match(/var VERSION = '(v\d+)'/)[1];
+  const w = fs.readFileSync(__dirname + '/sw.js', 'utf8').match(/var VERSION = 'zhangben-(v\d+)'/)[1];
+  assert.equal(a, w);
+});

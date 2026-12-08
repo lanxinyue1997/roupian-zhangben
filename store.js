@@ -112,6 +112,27 @@
     save();
   }
 
+  /** 删错了点“撤销”：把记录找回来（记下改动时间，合并备份时以它为准） */
+  function restore(id) {
+    var r = data.records.find(function (x) { return x.id === id; });
+    if (!r || !r.deleted) return null;
+    r.deleted = false;
+    delete r.deletedTs;
+    r.changedTs = Date.now();
+    ensureSession(r);
+    save();
+    return r;
+  }
+
+  /** 出错记录：最多留最近 20 条，跟着备份文件一起导出，方便查问题 */
+  function logError(e) {
+    try {
+      data.errors = (data.errors || []).slice(-19);
+      data.errors.push(e);
+      save();
+    } catch (x) { /* 存不下就算了，不能因为记错误再出错 */ }
+  }
+
   // 如果这一场所有记录都删光了，“出摊”记录也一起作废（免得白算固定开销）
   function cleanupSession(date, session) {
     if (!session) return;
@@ -190,7 +211,7 @@
    * 这就是以后几部手机共用数据的基础。
    */
   function mergeRecords(mine, theirs) {
-    function stamp(r) { return Math.max(r.ts || 0, r.deletedTs || 0); }
+    function stamp(r) { return Math.max(r.ts || 0, r.deletedTs || 0, r.changedTs || 0); }
     var byId = {}, out = [], added = 0, updated = 0;
     mine.forEach(function (r) { byId[r.id] = out.length; out.push(r); });
     theirs.forEach(function (r) {
@@ -230,6 +251,6 @@
     exportText: exportText, markBackup: markBackup, parseBackup: parseBackup, mergeRecords: mergeRecords, importBackup: importBackup,
     load: load, save: save, uid: uid, defaultSku: defaultSku,
     get: function () { return data; },
-    add: add, remove: remove, undoLast: undoLast, setStock: setStock, getStock: getStock
+    add: add, remove: remove, restore: restore, logError: logError, undoLast: undoLast, setStock: setStock, getStock: getStock
   };
 })(this);
