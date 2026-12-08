@@ -214,7 +214,8 @@
     var show = (evening || needBackup()) && state.bannerOff !== td;
     if (!show) { box.hidden = true; box.innerHTML = ''; return; }
     var d = daysSinceBackup();
-    var text = evening ? '收摊了？把今天的账存一份' : (d === null ? '账本还没备份过，存一份更安心' : '已经 ' + d + ' 天没备份了，存一份更安心');
+    // 分两行写，免得手机上把“存一份”这种词拆开
+    var text = evening ? '收摊了？<br>把今天的账存一份' : (d === null ? '账本还没备份过，<br>存一份更安心' : '已经 ' + d + ' 天没备份了，<br>存一份更安心');
     box.hidden = false;
     box.innerHTML = I.svg('save', 22) + '<span>' + text + '</span>' +
       '<button class="btn btn-red" id="bannerSave">存一份</button>' +

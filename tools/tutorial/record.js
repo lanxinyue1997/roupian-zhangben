@@ -1,0 +1,198 @@
+// 录制摆摊账本教程：真实 App 画面 + 字幕 + 点哪里的圈圈。输出 frames/ 和 events.json
+const { chromium } = require('playwright');
+const fs = require('fs');
+const DIR = __dirname + '/';
+const OUT = DIR + 'build/';
+const seed = JSON.parse(fs.readFileSync(DIR + 'demo-data.json', 'utf8'));
+seed.records = seed.records.filter(r => r.date !== '2026-12-08');
+seed.settings.goal = { type: 'bowls', bowls: 60, profitFen: 0 };
+seed.lastBackupTs = Date.parse('2026-12-07T22:00:00');
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const events = [];
+const ev = (type, extra) => events.push(Object.assign({ t: Date.now() / 1000, type }, extra || {}));
+const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '').length * 250 + 1000);
+
+(async () => {
+  fs.rmSync(OUT + 'frames', { recursive: true, force: true }); fs.mkdirSync(OUT + 'frames');
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 540, height: 960 }, deviceScaleFactor: 2, acceptDownloads: true });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => console.log('PAGEERR', e.message));
+  await page.clock.install({ time: new Date('2026-12-08T10:20:00') });
+  await page.goto('http://localhost:8766/stage.html');
+  await page.evaluate(() => { document.getElementById('app').src = 'http://localhost:8765/'; });
+  await wait(1500);
+  let frame = page.frames().find(f => f.url().startsWith('http://localhost:8765'));
+  await frame.evaluate(s => { localStorage.clear(); localStorage.setItem('fuding-zhangben-v1', JSON.stringify(s)); }, seed);
+  await frame.evaluate(() => location.reload()); await wait(1500);
+  frame = page.frames().find(f => f.url().startsWith('http://localhost:8765'));
+  await frame.addStyleTag({ content: '*{scroll-behavior:auto}' });
+
+  // ---------- 小工具 ----------
+  const rectOf = sel => frame.evaluate(s => {
+    const e = document.querySelector(s); if (!e) throw new Error('找不到 ' + s);
+    const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height };
+  }, sel);
+  const say = async (t, ms) => { await page.evaluate(x => sub(x), t); if (ms !== 0) await wait(ms || readMs(t)); };
+  const clear = () => page.evaluate(() => clearMarks());
+  const scrollTo = async (sel, block) => {
+    await frame.evaluate(([s, bl]) => document.querySelector(s).scrollIntoView({ block: bl || 'center', behavior: 'smooth' }), [sel, block]);
+    await wait(900);
+  };
+  const scrollTop = async () => { await frame.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' })); await wait(900); };
+  async function tap(sel, o) {
+    o = o || {};
+    const r = await rectOf(sel);
+    const [x, y] = await page.evaluate(r => ring(r), r);
+    await wait(o.hint == null ? 900 : o.hint);
+    await page.evaluate(([x, y]) => ripple(x, y), [x, y]);
+    await page.mouse.click(x, y); ev(o.sound || 'tap');
+    await wait(o.after == null ? 650 : o.after);
+  }
+  async function spot(sel, ms, pad) { await page.evaluate(([r, p]) => spot(r, p), [await rectOf(sel), pad]); if (ms) await wait(ms); }
+  async function type(text, delay) { for (const ch of text) { await page.keyboard.type(ch); ev('key'); await wait(delay || 260); } }
+  async function chapter(n, title, line) {
+    await clear(); await say('', 0);
+    await page.evaluate(([n, t, l]) => card('<div class="k">第 ' + n + ' 课</div><div class="h">' + t + '</div><div class="s">' + l + '</div>'), [n, title, line]);
+    ev('whoosh'); ev('chapter', { n, title });
+    await page.evaluate(([n, t]) => head('第 ' + n + ' 课', t), [n, title]);
+    await wait(2800);
+    await page.evaluate(() => card(null)); await wait(600);
+  }
+
+  // ---------- 开始录 ----------
+  const cdp = await ctx.newCDPSession(page);
+  const frames = []; let idx = 0;
+  cdp.on('Page.screencastFrame', f => {
+    const file = 'f' + String(idx++).padStart(6, '0') + '.jpg';
+    fs.writeFileSync(OUT + 'frames/' + file, Buffer.from(f.data, 'base64'));
+    frames.push({ file, ts: f.metadata.timestamp });
+    cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {});
+  });
+  await page.evaluate(() => card('<div class="bowl">' + Icons.mascot(150) + '</div><div class="h">摆摊账本</div><div class="s">使用教程 · 跟着看一遍就会</div>'));
+  await wait(300);
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: 1080, maxHeight: 1920, everyNthFrame: 1 });
+  ev('start'); ev('chapter', { n: 0, title: '片头' }); ev('ding');
+  await wait(3800);
+
+  // 第 1 课：首页
+  await chapter(1, '先认识首页', '今天赚了多少，一眼看清');
+  await say('打开账本，第一页就是「今日」', 0); await spot('.tabbar [data-page=today]', 2600, 2);
+  await say('最上面*红色*这块，|是今天*赚了多少钱*', 0); await spot('#board .hero-card', 3400);
+  await say('下面是每样东西*卖了几份*', 0); await spot('#board .pchips', 3000);
+  await say('再下面是今天的*目标*，|还差几碗一看就知道', 0); await spot('#board .goal-box', 3800);
+  await clear();
+
+  // 第 2 课：卖一份点一下
+  await chapter(2, '卖一份，点一下', '最常用的就是这几个红按钮');
+  await scrollTo('#sessionSeg', 'start');
+  await say('先看一下，现在是|「早市」还是「晚市」', 0); await spot('#sessionSeg', 1600); await tap('#sessionSeg [data-s=am]', { after: 900 }); await clear();
+  await say('卖出一碗中碗，|就点一下「+1中碗」', 0); await wait(1200);
+  await tap('[data-sku=s2]', { after: 900 });
+  await say('点一下，就记上一碗。|卖几碗，点几下', 0);
+  await tap('[data-sku=s2]', { hint: 500, after: 500 }); await tap('[data-sku=s1]', { hint: 500, after: 500 }); await tap('[data-sku=s4]', { hint: 600, after: 1200 });
+  await scrollTo('#recordList');
+  await say('刚才卖的，都列在下面这里', 0); await spot('#recordList', 3000); await clear();
+  await scrollTo('#btnUndo');
+  await say('点错了？点「撤销」，|最后一笔就去掉了', 0); await wait(1200); await tap('#btnUndo', { after: 1600 });
+  await say('哪一笔记错了，|点它右边的 × 也能删', 0); await wait(800);
+  await scrollTo('#recordList');
+  await tap('#recordList [data-del]', { after: 1800, sound: 'del' });
+  await scrollTo('#btnBatch');
+  await say('一次卖了好几碗？|点「一次记好几份」', 0); await wait(1000); await tap('#btnBatch', { after: 900 });
+  await say('填上几份，|再点下面的红按钮记上', 0);
+  await tap('#qtyInput', { hint: 700, after: 300 }); await type('5'); await wait(900);
+  await tap('#batchOk', { after: 1800 });
+
+  // 第 3 课：目标
+  await chapter(3, '定个今天的目标', '看着进度条，越卖越有劲');
+  await scrollTop();
+  await say('点一下*目标*这块，|就能改今天的目标', 0); await wait(1000); await tap('#board .goal-box', { after: 900 });
+  await say('选「卖多少碗」，|填上想卖几碗', 0); await wait(800);
+  await tap('[data-gt=bowls]', { hint: 700, after: 500 });
+  await frame.fill('#goalInput', ''); await tap('#goalInput', { hint: 500, after: 200 }); await type('10'); await wait(800);
+  await tap('#goalOk', { after: 1500 });
+  await say('进度条会一点点涨', 0); await spot('#board .goal-box', 2600); await clear();
+  await scrollTo('#quickButtons');
+  await say('卖够了，会盖一个*「达成」红章*', 0);
+  for (let i = 0; i < 4; i++) await tap('[data-sku=s2]', { hint: 350, after: 350 });
+  await scrollTop(); ev('ding'); await wait(3600);
+
+  // 第 4 课：买东西
+  await chapter(4, '买了东西，记一笔', '花出去的钱也要记，才算得准');
+  await scrollTo('#purchaseButtons');
+  await say('买了肉、粉这些，|在「今天买东西」里点一下', 0); await wait(1400); await tap('[data-cat=meat]', { after: 900 });
+  await say('填上花了多少钱', 0); await tap('#amtInput', { hint: 600, after: 200 }); await type('120'); await wait(900);
+  await say('点「记上」就好了', 0); await wait(600); await tap('#amtOk', { after: 1400 });
+  await scrollTo('#purchaseList');
+  await say('今天花的钱，|首页会自动算进去', 0); await spot('#purchaseList', 3000); await clear();
+
+  // 第 5 课：出摊时长
+  await chapter(5, '收摊时填一下时长', '账本帮你算出每小时赚多少');
+  await scrollTo('#hoursCard');
+  await say('收摊的时候，|填一下这一场摆了*几个小时*', 0); await spot('#hoursCard', 2600); await clear();
+  await say('按一下「+」加半小时', 0);
+  for (let i = 0; i < 7; i++) await tap('#hoursCard [data-hstep="1"][data-hk=am]', { hint: i ? 250 : 800, after: 300 });
+  await wait(600);
+  await say('右边就自动算出了*时薪*', 0); await spot('#hoursCard .card-title small', 3200, 4); await clear();
+
+  // 第 6 课：收摊盘点
+  await chapter(6, '茶叶蛋：收摊盘点', '不用一个个点，最后数一下就行');
+  await scrollTo('#stockCard');
+  await say('茶叶蛋这种，|出摊时填*带了几个*', 0); await tap('#stockCard [data-f=brought]', { after: 200 }); await type('30'); await wait(800);
+  await say('收摊时填*剩下几个*', 0); await tap('#stockCard [data-f=left]', { after: 200 }); await type('8'); await wait(500);
+  await frame.evaluate(() => document.activeElement.blur()); await wait(800);
+  await say('卖了几个、卖了多少钱，|自动算好', 0); await spot('#stockCard .stock-row', 3200); await clear();
+
+  // 第 7 课：账本
+  await chapter(7, '账本：每天赚了多少', '像日历一样，翻着看');
+  await say('点下面的「账本」', 0); await wait(800); await tap('.tabbar [data-page=ledger]', { after: 900 });
+  await say('这里是这一周一共*赚了多少*', 0); await spot('#page-ledger .hero-card', 3000); await clear();
+  await scrollTo('#calCard');
+  await say('日历上，*红色*是赚钱的日子，|*绿色*是亏钱的日子', 0); await spot('.cal-grid', 4200); await clear();
+  await say('点某一天，|就能看那天卖了什么、买了什么', 0); await wait(1000); await tap('[data-day="2026-12-07"]', { after: 2600 });
+  await frame.evaluate(() => document.getElementById('sheet').scrollTo({ top: 400, behavior: 'smooth' })); await wait(2200);
+  await tap('#dayClose', { hint: 700, after: 900 });
+
+  // 第 8 课：计算器
+  await chapter(8, '计算器：卖多少能赚多少', '出摊前心里有个数');
+  await say('点下面的「计算器」', 0); await wait(800); await tap('.tabbar [data-page=calc]', { after: 900 });
+  await say('先选卖的是哪一种', 0); await tap('[data-csku=s1]', { after: 900 });
+  await say('再填上卖几碗，|马上算出*能赚多少*', 0);
+  await frame.fill('#cN', ''); await tap('#cN', { hint: 600, after: 200 }); await type('60'); await wait(700);
+  await spot('#cResult', 3000); await clear();
+  await say('看到灰色小圆圈「!」，|点一下有说明', 0); await wait(900); await tap('#cResult .tip', { after: 3200 });
+  await say('看完点旁边*空白处*，|就关掉了', 0); await wait(900);
+  const ph = await page.evaluate(() => { const p = document.getElementById('phone').getBoundingClientRect(); return [p.left + p.width / 2, p.top + 40]; });
+  await page.evaluate(([x, y]) => ring({ x: (x - 55) / 1.1 - 32, y: (y - 146) / 1.1 - 32, w: 64, h: 64 }), ph);
+  await wait(800); await page.evaluate(([x, y]) => ripple(x, y), ph); await page.mouse.click(ph[0], ph[1]); ev('tap'); await wait(1200);
+
+  // 第 9 课：经营中台 + 备份
+  await chapter(9, '改价格，存备份', '在「经营中台」里');
+  await say('价格变了，点「经营中台」', 0); await wait(800); await tap('.tabbar [data-page=shop]', { after: 900 });
+  await say('点开要改的东西', 0); await tap('[data-act=ptoggle][data-p="0"]', { after: 1000 });
+  await say('在这里改价格，|*改完自动保存*', 0); await spot('.prod-edit', 3400); await clear();
+  await tap('[data-act=ptoggle][data-p="0"]', { hint: 600, after: 800 });
+  await scrollTo('#btnExport');
+  await say('最重要的一件事：|*每天存一份备份*', 0); await spot('#btnExport', 2800); await clear();
+  await say('点「导出备份」，|发到微信「文件传输助手」', 0); await spot('#btnExport', 3600); await clear();
+  await page.clock.setSystemTime(new Date('2026-12-08T19:30:00'));
+  await say('晚上收摊后，|首页也会提醒你「存一份」', 0); await wait(600);
+  await tap('.tabbar [data-page=today]', { hint: 700, after: 600 });
+  await scrollTop(); await spot('#backupBanner', 2600); await clear();
+  await say('点「存一份」，|一样发到微信存着', 0); await wait(900);
+  await tap('#bannerSave', { after: 2600 });
+
+  // 片尾
+  await say('', 0); await page.evaluate(() => head('使用教程', '摆摊账本'));
+  await page.evaluate(() => card('<div class="bowl" style="width:150px;height:150px">' + Icons.mascot(116) + '</div><div class="h" style="font-size:46px">记住三件事</div>' +
+    '<ol><li><i>1</i>卖一份，点一下</li><li><i>2</i>买东西，记一笔</li><li><i>3</i>收摊了，存一份</li></ol>'));
+  ev('whoosh'); ev('chapter', { n: 10, title: '片尾' }); await wait(900); ev('ding'); await wait(5200);
+  ev('end');
+  await cdp.send('Page.stopScreencast');
+  await wait(300);
+  fs.writeFileSync(OUT + 'events.json', JSON.stringify({ frames, events }, null, 1));
+  console.log('frames', frames.length, 'seconds', (events[events.length - 1].t - events.find(e => e.type === 'start').t).toFixed(1));
+  await b.close();
+})().catch(e => { console.error(e); process.exit(1); });
