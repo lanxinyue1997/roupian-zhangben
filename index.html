@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-Hans">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#c8372d">
+  <meta name="theme-color" content="#f6f1ea">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="肉片账本">
+  <meta name="apple-mobile-web-app-title" content="摆摊账本">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>肉片账本</title>
+  <title>摆摊账本</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -16,48 +16,40 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="title">🏮 肉片账本</div>
+    <h1 class="title" id="pageTitle">摆摊账本</h1>
     <div class="date" id="todayLabel"></div>
   </header>
 
   <main>
     <!-- ========== 今日 ========== -->
     <section class="page" id="page-today">
-      <!-- 看板 -->
-      <div class="card board" id="board"></div>
+      <!-- 看板：今天赚了多少 + 各商品卖了多少 + 目标 -->
+      <div id="board"></div>
 
       <!-- 早市 / 晚市 -->
       <div class="seg" id="sessionSeg">
-        <button data-s="am">☀️ 早市</button>
-        <button data-s="pm">🌙 晚市</button>
+        <button data-s="am"><i data-icon="sun"></i>早市</button>
+        <button data-s="pm"><i data-icon="moon"></i>晚市</button>
       </div>
 
-      <!-- 快速 +1 -->
-      <div class="card">
-        <div class="card-title">卖一份，点一下</div>
-        <div id="quickButtons"></div>
-        <div class="row2">
-          <button class="btn btn-gold big" id="btnBatch">🔢 一次记好几份</button>
-          <button class="btn btn-ghost big" id="btnUndo">↩ 撤销</button>
-        </div>
-        <button class="btn btn-ghost wide" id="btnExtra">➕ 补记营业额（直接填金额）</button>
+      <!-- 卖一份，点一下 -->
+      <div id="quickButtons"></div>
+      <div class="row2">
+        <button class="btn btn-ghost" id="btnBatch"><i data-icon="stack"></i>一次记好几份</button>
+        <button class="btn btn-ghost" id="btnUndo"><i data-icon="undo"></i>撤销</button>
       </div>
+      <button class="link-btn wide-link" id="btnExtra">忘了点？直接补记营业额</button>
+
+      <!-- 今天卖的（最近 3 条，其余折叠） -->
+      <div class="card list-card" id="recordList"></div>
 
       <!-- 收摊盘点 -->
       <div class="card" id="stockCard"></div>
 
-      <!-- 采购 -->
-      <div class="card">
-        <div class="card-title">今天买东西花的钱</div>
-        <div class="grid3" id="purchaseButtons"></div>
-        <div id="purchaseList"></div>
-      </div>
-
-      <!-- 今日流水 -->
-      <div class="card">
-        <div class="card-title">今天的记录 <span class="muted small">（点 ✕ 可删除）</span></div>
-        <div id="recordList"></div>
-      </div>
+      <!-- 今天买东西 -->
+      <div class="sec"><span>今天买东西</span><small>点一下记一笔</small></div>
+      <div class="card cats" id="purchaseButtons"></div>
+      <div class="card list-card" id="purchaseList"></div>
     </section>
 
     <!-- ========== 计算器 ========== -->
@@ -72,22 +64,23 @@
 
   <!-- 底部导航 -->
   <nav class="tabbar" id="tabbar">
-    <button data-page="today" class="active"><span>🏮</span>今日</button>
-    <button data-page="calc"><span>🧮</span>计算器</button>
-    <button data-page="ledger"><span>📒</span>账本</button>
-    <button data-page="shop"><span>⚙️</span>经营中台</button>
+    <button data-page="today" class="active"><i data-icon="today"></i>今日</button>
+    <button data-page="calc"><i data-icon="calc"></i>计算器</button>
+    <button data-page="ledger"><i data-icon="book"></i>账本</button>
+    <button data-page="shop"><i data-icon="shop"></i>经营中台</button>
   </nav>
 
-  <!-- 底部弹出面板（一次记好几份 / 填金额） -->
+  <!-- 底部弹出面板 -->
   <div class="sheet-mask" id="sheetMask" hidden>
     <div class="sheet" id="sheet"></div>
   </div>
 
-  <div class="toast" id="toast" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <div class="confetti" id="confetti"></div>
 
   <script src="calc.js"></script>
   <script src="store.js"></script>
+  <script src="icons.js"></script>
   <script src="app.js"></script>
   <script src="ledger.js"></script>
   <script>

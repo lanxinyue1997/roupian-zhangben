@@ -3,9 +3,9 @@
  * 第一次打开时，把页面文件存一份在手机里；之后没网也能从手机里直接打开。
  * 每次更新代码，把下面的版本号 +1，手机才会换成新版本。
  */
-var VERSION = 'zhangben-v4';
+var VERSION = 'zhangben-v5';
 var FILES = [
-  './', './index.html', './style.css', './calc.js', './store.js', './app.js', './ledger.js', './manifest.json',
+  './', './index.html', './style.css', './calc.js', './store.js', './icons.js', './app.js', './ledger.js', './manifest.json',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'
 ];
 

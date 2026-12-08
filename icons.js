@@ -1,0 +1,83 @@
+/*
+ * icons.js —— 所有小图标和吉祥物（自己画的线条图，不用 emoji）
+ * 用法：Icons.svg('meat', 26) 得到一段图标代码；
+ *      页面里写 <i data-icon="sun"></i>，打开时自动换成图标。
+ */
+(function (root) {
+  'use strict';
+  var P = {
+    soup: '<path d="M3 11h18a9 9 0 0 1-18 0z"/><path d="M8 7c0-1.5 1.5-1.5 1.5-3M12 7c0-1.5 1.5-1.5 1.5-3M16 7c0-1.5 1.5-1.5 1.5-3"/>',
+    bun: '<path d="M4 16c0-5 3.6-9 8-9s8 4 8 9z"/><path d="M12 7c-1 2-1 4 0 5M9 9c0 2 .5 3 3 3M15 9c0 2-.5 3-3 3"/><path d="M3 16h18"/>',
+    egg: '<path d="M12 3c3.5 0 6.5 6 6.5 10.5a6.5 6.5 0 0 1-13 0C5.5 9 8.5 3 12 3z"/><path d="M8 13l2 1.5 2-2 2 2 2-1.5"/>',
+    cup: '<path d="M6 8h12l-1.5 12h-9z"/><path d="M5 8h14M12 8l2-5"/>',
+    tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>',
+    meat: '<path d="M5 9c2-4 9-6 13-3s2 10-4 12-11-3-9-9z"/><path d="M9 10c2-1 4-1 6 1M8 14c2 0 4 0 6-2"/>',
+    noodle: '<path d="M3 12h18a9 9 0 0 1-18 0z"/><path d="M14 3l-3 9M19 4l-5 8"/><path d="M7 15c1-1 2 1 3 0s2 1 3 0 2 1 3 0"/>',
+    fire: '<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-6 2 1 2 3 2 3 1-3 0-6 2-8z"/>',
+    salt: '<path d="M8 8h8l1 13H7z"/><path d="M9 8V5a3 3 0 0 1 6 0v3"/><path d="M10 13h4M10 16h4"/>',
+    box: '<path d="M3 8l9-4 9 4-9 4z"/><path d="M3 8v8l9 4 9-4V8M12 12v8"/>',
+    pen: '<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/>',
+    today: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/><circle cx="12" cy="15" r="1.6"/>',
+    calc: '<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8 7h8M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01"/>',
+    book: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8h6"/>',
+    shop: '<path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 11v9h13v-9M10 20v-5h4v5"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/>',
+    moon: '<path d="M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z"/>',
+    undo: '<path d="M9 7L4 12l5 5"/><path d="M4 12h11a5 5 0 0 1 0 10h-2"/>',
+    stack: '<path d="M4 7h16M4 12h16M4 17h10"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    down: '<path d="M6 9l6 6 6-6"/>',
+    target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8"/>',
+    edit: '<path d="M4 20l4-1 11-11-3-3L5 16z"/>',
+    chart: '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/>',
+    cart: '<path d="M3 4h2l2.5 11h11L21 7H6.5"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>',
+    save: '<path d="M12 4v11M7 10l5 5 5-5"/><path d="M4 18v2h16v-2"/>',
+    store: '<path d="M3 10h18l-2-6H5z"/><path d="M5 10v10h14V10M9 20v-5h6v5"/>',
+    flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+    clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>'
+  };
+
+  function svg(name, size, width) {
+    var s = size || 22;
+    return '<svg class="ic" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' +
+      (width || 1.9) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (P[name] || P.tag) + '</svg>';
+  }
+
+  /** 按商品名字猜一个图标：汤/面/粉 → 碗，包子 → 包子，蛋 → 蛋，饮料 → 杯子 */
+  function forProduct(name) {
+    name = name || '';
+    if (/蛋/.test(name)) return 'egg';
+    if (/包|笼|饺|馒|烧卖|馄饨/.test(name)) return 'bun';
+    if (/茶|饮|水|豆浆|奶|汁|可乐/.test(name)) return 'cup';
+    if (/汤|面|粉|碗|饭|粥|肉/.test(name)) return 'soup';
+    return 'tag';
+  }
+
+  /** 吉祥物：一碗冒热气、会笑的肉片汤（原创） */
+  function mascot(w) {
+    var width = w || 88;
+    return '<svg class="mascot" width="' + width + '" height="' + Math.round(width * 74 / 88) + '" viewBox="0 0 88 74" aria-hidden="true">' +
+      '<path d="M30 16c0-5 4-5 4-10M44 14c0-5 4-5 4-10M58 16c0-5 4-5 4-10" stroke="#F6D9A6" stroke-width="3" fill="none" stroke-linecap="round"/>' +
+      '<ellipse cx="44" cy="30" rx="36" ry="8" fill="#F7E3C0"/>' +
+      '<path d="M26 27c4-5 12-5 15 0-5 3-11 3-15 0zM46 26c5-4 12-3 14 1-5 3-10 3-14-1z" fill="#F08C7C"/>' +
+      '<circle cx="36" cy="31" r="1.6" fill="#7DB35E"/><circle cx="52" cy="32" r="1.6" fill="#7DB35E"/><circle cx="44" cy="28" r="1.4" fill="#7DB35E"/>' +
+      '<path d="M8 30h72a36 36 0 0 1-72 0z" fill="#FFF6E8"/>' +
+      '<path d="M8 30h72" stroke="#E7B85A" stroke-width="4" stroke-linecap="round"/>' +
+      '<circle cx="33" cy="44" r="3.2" fill="#9E211C"/><circle cx="55" cy="44" r="3.2" fill="#9E211C"/>' +
+      '<circle cx="34.2" cy="42.8" r="1" fill="#fff"/><circle cx="56.2" cy="42.8" r="1" fill="#fff"/>' +
+      '<path d="M40 50c2.5 2.5 5.5 2.5 8 0" stroke="#9E211C" stroke-width="2.4" fill="none" stroke-linecap="round"/>' +
+      '<ellipse cx="26" cy="50" rx="4" ry="2.4" fill="#F4A492"/><ellipse cx="62" cy="50" rx="4" ry="2.4" fill="#F4A492"/>' +
+      '</svg>';
+  }
+
+  /** 把页面里所有 <i data-icon="xx"></i> 换成图标 */
+  function fill(rootEl) {
+    (rootEl || document).querySelectorAll('i[data-icon]').forEach(function (el) {
+      el.outerHTML = svg(el.getAttribute('data-icon'), Number(el.getAttribute('data-size')) || 22);
+    });
+  }
+
+  root.Icons = { svg: svg, forProduct: forProduct, mascot: mascot, fill: fill };
+  if (typeof document !== 'undefined') fill();
+})(this);
