@@ -160,8 +160,8 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await tap('#dayClose', { hint: 700, after: 900 });
 
   // 第 8 课：计算器
-  await chapter(8, '计算器：卖多少能赚多少', '出摊前心里有个数');
-  await say('点下面的「计算器」', 0); await wait(800); await tap('.tabbar [data-page=calc]', { after: 900 });
+  await chapter(8, '估算：卖多少能赚多少', '出摊前心里有个数');
+  await say('点下面的「估算」', 0); await wait(800); await tap('.tabbar [data-page=calc]', { after: 900 });
   await say('先选卖的是哪一种', 0); await tap('[data-csku=s1]', { after: 900 });
   await say('再填上卖几碗，|马上算出*能赚多少*', 0);
   await frame.fill('#cN', ''); await tap('#cN', { hint: 600, after: 200 }); await type('60'); await wait(700);
@@ -180,7 +180,7 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await say('改好价格，点「保存」', 0);
   await frame.fill('#pr_s1', ''); await tap('#pr_s1', { hint: 600, after: 200 }); await type('11'); await wait(700);
   await tap('#prOk', { after: 1500 });
-  await say('点「经营中台」，找到备份', 0); await wait(600); await tap('.tabbar [data-page=shop]', { after: 900 });
+  await say('点「店铺」，找到备份', 0); await wait(600); await tap('.tabbar [data-page=shop]', { after: 900 });
   await scrollTo('#btnExport');
   await say('最重要的一件事：|*每天存一份备份*', 0); await spot('#btnExport', 2800); await clear();
   await say('点「导出备份」，|发到微信「文件传输助手」', 0); await spot('#btnExport', 3600); await clear();
@@ -191,11 +191,33 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await say('点「存一份」，|一样发到微信存着', 0); await wait(900);
   await tap('#bannerSave', { after: 2600 });
 
+  // 第 10 课：中间的「+」记生活账
+  await chapter(10, '家里的开销也能记', '点中间的红色「+」');
+  await say('买菜、交通这些家里的开销，|点下面中间的红色「+」', 0); await wait(1200); await tap('#btnAdd', { after: 900 });
+  await say('上面选「生活账本」', 0); await spot('#entry .en-book', 2200); await clear();
+  await say('点一下是什么开销，|比如「买菜」', 0); await wait(900); await tap('#entry [data-cat=veg]', { after: 700 });
+  await say('用下面的大键盘，|按出花了多少钱', 0); await wait(600);
+  for (const k of ['2', '3', '.', '5']) await tap('#enKeys [data-k="' + k + '"]', { hint: 380, after: 250, sound: 'key' });
+  await wait(700);
+  await say('不是今天花的？|点「今天」换个日子', 0); await wait(900); await tap('#enDate', { after: 1100 });
+  await tap('.dp-quick [data-pick]:nth-child(2)', { after: 900 });
+  await say('点「完成」就记好了', 0); await wait(600); await tap('#enKeys [data-k="ok"]', { after: 1600 });
+  await say('摆摊的进货、营业额要补记，|点「经营账本」也能记', 0); await wait(600); await tap('#btnAdd', { after: 700 });
+  await tap('#entry [data-book=biz]', { after: 900 }); await spot('#enCats', 2400); await clear();
+  await tap('#enClose', { after: 700 });
+  await say('想看这个月花了多少，|点「账本」，再点「生活账本」', 0); await wait(600);
+  await tap('.tabbar [data-page=ledger]', { after: 700 }); await scrollTop();
+  await tap('.book-seg [data-book=life]', { after: 900 });
+  await spot('#page-ledger .hero-card', 2600); await clear();
+  await scrollTo('.rank-row', 'center');
+  await say('钱都花在哪了，|一眼就知道', 0); await spot('#page-ledger .rank-row', 3000, 6); await clear();
+  await tap('.book-seg [data-book=biz]', { hint: 300, after: 300 });
+
   // 片尾
   await say('', 0); await page.evaluate(() => head('使用教程', '摆摊账本'));
   await page.evaluate(() => card('<div class="bowl" style="width:150px;height:150px">' + Icons.mascot(116) + '</div><div class="h" style="font-size:46px">记住三件事</div>' +
     '<ol><li><i>1</i>卖一份，点一下</li><li><i>2</i>买东西，记一笔</li><li><i>3</i>收摊了，存一份</li></ol>'));
-  ev('whoosh'); ev('chapter', { n: 10, title: '片尾' }); await wait(900); ev('ding'); await wait(5200);
+  ev('whoosh'); ev('chapter', { n: 11, title: '片尾' }); await wait(900); ev('ding'); await wait(5200);
   ev('end');
   await cdp.send('Page.stopScreencast');
   await wait(300);

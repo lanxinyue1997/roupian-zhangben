@@ -5,7 +5,7 @@ end = next(e['t'] for e in d['events'] if e['type'] == 'end') - s
 ch = [e for e in d['events'] if e['type'] == 'chapter']
 os.makedirs('out', exist_ok=True)
 for i, c in enumerate(ch):
-    if c['n'] in (0, 10): continue
+    if c['n'] in (0, 11): continue
     a = c['t'] - s; b = ch[i + 1]['t'] - s
     name = 'out/%02d-%s.mp4' % (c['n'], c['title'].replace('：', '-').replace('，', ''))
     dur = b - a

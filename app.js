@@ -8,7 +8,7 @@
   S.load();
 
   // 版本号：和 sw.js 里的 VERSION 一起改（calc.test.js 会检查两边一致）
-  var VERSION = 'v10';
+  var VERSION = 'v11';
   // 出错时记下来（跟着备份文件一起导出），家里人说“坏了”时能查到是哪里
   function logErr(msg, where) {
     S.logError({ ts: Date.now(), ver: VERSION, msg: String(msg || '').slice(0, 300), where: String(where || '').slice(0, 200), page: (state && state.page) || '' });
@@ -441,7 +441,7 @@
       if (p.skus.length > 1) groups.push(p); else singles.push(p);
     });
     if (!groups.length && !singles.length) {
-      $('quickButtons').innerHTML = '<div class="card empty">还没有“现卖现记”的商品，去「经营中台」添加。</div>'; return;
+      $('quickButtons').innerHTML = '<div class="card empty">还没有“现卖现记”的商品，去「店铺」添加。</div>'; return;
     }
     var html = '<div class="sell-head"><span>卖一份，点一下</span>' +
       '<button class="gear" id="btnPrices" aria-label="设置单价">' + I.svg('gear', 22) + '</button></div>';
@@ -475,7 +475,7 @@
     html += '<div class="inline2" style="margin-top:16px">' +
       '<button class="btn btn-ghost big" id="prCancel">取消</button>' +
       '<button class="btn btn-red big" id="prOk">保存</button></div>' +
-      '<button class="link-btn wide-link" id="prMore">加规格、改名字，去「经营中台」</button>';
+      '<button class="link-btn wide-link" id="prMore">加规格、改名字，去「店铺」</button>';
     openSheet(html);
     $('prCancel').onclick = closeSheet;
     $('prMore').onclick = function () { closeSheet(); show('shop'); };
@@ -862,7 +862,7 @@
   function renderCalc() {
     var list = skusOf('sell');
     var page = $('page-calc');
-    if (!list.length) { page.innerHTML = '<div class="card empty">还没有“现卖现记”的商品，先去「经营中台」添加。</div>'; return; }
+    if (!list.length) { page.innerHTML = '<div class="card empty">还没有“现卖现记”的商品，先去「店铺」添加。</div>'; return; }
     var c = state.calc;
     if (!c.skuId || !C.findSku(settings(), c.skuId)) c.skuId = settings().mainSkuId || list[0].sku.id;
 

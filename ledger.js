@@ -283,7 +283,7 @@
       verdict = '这段时间只出了' + (am.count ? '早市' : '晚市') + '，两场都出过才能比较。';
     }
     return '<div class="card"><div class="card-title">' + ic('sun', 20) + '早市值不值得做' +
-      tip('都是平均每场的数。买东西是按天记的，分不清哪场用的，所以每场赚多少 = 这场营业额 − 卖出份数 × 单份成本（计算器页里账本实测的成本）。') + '</div>' +
+      tip('都是平均每场的数。买东西是按天记的，分不清哪场用的，所以每场赚多少 = 这场营业额 − 卖出份数 × 单份成本（「估算」页里账本实测的成本）。') + '</div>' +
       '<div class="cmp">' + col(ic('sun', 18) + '早市', am) + col(ic('moon', 18) + '晚市', pm) + '</div>' +
       (verdict ? '<div class="verdict">' + verdict + '</div>' : '') + '</div>';
   }
