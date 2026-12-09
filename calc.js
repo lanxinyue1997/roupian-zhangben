@@ -542,23 +542,35 @@
   }
 
   /**
-   * 借钱还钱（全部日子加起来）：
-   *   借款 borrow（别人借给我，收入）、还款 repay（我还别人，支出）
-   *   借出 lend（我借给别人，支出）、收回借款 collect（别人还我，收入）
-   * 还欠别人 = 借款 − 还款，别人还欠我 = 借出 − 收回；只按记过的算，不会小于 0。
+   * 借钱还钱（全部日子加起来），按人分开算：
+   *   borrow 我借了别人的钱（钱进来）  repay 我还了别人的钱（钱出去）
+   *   lend   别人借了我的钱（钱出去）  collect 别人还了我的钱（钱进来）
+   * 每个人：我还欠他 = 借 − 还；他还欠我 = 借出 − 收回。只按记过的算，不会小于 0。
+   * 返回 { any, oweFen, owedFen, owe: [{who, fen}], owed: [...], settled: 已经两清的人数, people: {名字: {...}} }
    */
   function loanSummary(records) {
-    var t = { borrow: 0, repay: 0, lend: 0, collect: 0 }, any = false;
+    var people = {}, any = false;
     for (var i = 0; i < records.length; i++) {
       var r = records[i];
-      if (r.deleted || r.type !== 'life') continue;
-      var k = r.dir === 'in' ? (r.cat === 'borrow' ? 'borrow' : r.cat === 'collect' ? 'collect' : null)
-                             : (r.cat === 'repay' ? 'repay' : r.cat === 'lend' ? 'lend' : null);
-      if (!k) continue;
-      t[k] += r.amountFen || 0; any = true;
+      if (r.deleted || r.type !== 'life' || !isLoan(r)) continue;
+      var who = String(r.who || '').trim() || '没写名字';
+      var pp = people[who] || (people[who] = { borrow: 0, repay: 0, lend: 0, collect: 0 });
+      pp[r.cat] += r.amountFen || 0; any = true;
     }
-    return { any: any, borrowFen: t.borrow, repayFen: t.repay, lendFen: t.lend, collectFen: t.collect,
-             oweFen: Math.max(0, t.borrow - t.repay), owedFen: Math.max(0, t.lend - t.collect) };
+    var owe = [], owed = [], settled = 0;
+    Object.keys(people).forEach(function (w) {
+      var pp = people[w];
+      pp.oweFen = Math.max(0, pp.borrow - pp.repay);
+      pp.owedFen = Math.max(0, pp.lend - pp.collect);
+      if (pp.oweFen) owe.push({ who: w, fen: pp.oweFen });
+      if (pp.owedFen) owed.push({ who: w, fen: pp.owedFen });
+      if (!pp.oweFen && !pp.owedFen) settled++;
+    });
+    function byFen(a, b) { return b.fen - a.fen; }
+    owe.sort(byFen); owed.sort(byFen);
+    return { any: any, people: people, owe: owe, owed: owed, settled: settled,
+             oweFen: owe.reduce(function (t, x) { return t + x.fen; }, 0),
+             owedFen: owed.reduce(function (t, x) { return t + x.fen; }, 0) };
   }
 
   var Calc = {

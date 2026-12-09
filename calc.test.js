@@ -447,6 +447,7 @@ test('借钱还钱：还欠别人 / 别人还欠我', () => {
   assert.equal(s.any, true);
   assert.equal(s.oweFen, 700000);
   assert.equal(s.owedFen, 30000);
+  assert.deepEqual(s.owe, [{ who: '没写名字', fen: 700000 }]);
   assert.equal(C.loanSummary([L('out', 'repay', 5000)]).oweFen, 0);   // 以前借的没记，不会变成负数
   assert.equal(C.loanSummary([L('out', 'food', 5000)]).any, false);
 });
@@ -464,4 +465,18 @@ test('借款还款不算进收入、支出和分类，但留在当天的明细�
   assert.equal(M.days[1].inFen, 0);
   const Y = C.summarizeLifeYear(recs, 2026, '2026-12-09');
   assert.equal(Y.monthsCounted, 1);                     // 11 月只有借出，不算“开始记账”
+});
+
+test('借钱还钱按人分开算，两个方向互不抵消', () => {
+  const L = (cat, who, fen) => ({ type: 'life', date: '2026-12-01', dir: cat === 'borrow' || cat === 'collect' ? 'in' : 'out', cat, who, amountFen: fen });
+  const s = C.loanSummary([
+    L('borrow', '张姐', 1000000), L('repay', '张姐', 300000), L('repay', ' 张姐 ', 100000),   // 名字前后的空格不算
+    L('lend', '李叔', 50000), L('collect', '李叔', 50000),                                     // 李叔已还清
+    L('lend', '小王', 20000), L('borrow', '小王', 8000)                                         // 小王：两个方向各算各的
+  ]);
+  assert.deepEqual(s.owe, [{ who: '张姐', fen: 600000 }, { who: '小王', fen: 8000 }]);
+  assert.deepEqual(s.owed, [{ who: '小王', fen: 20000 }]);
+  assert.equal(s.oweFen, 608000);
+  assert.equal(s.owedFen, 20000);
+  assert.equal(s.settled, 1);
 });

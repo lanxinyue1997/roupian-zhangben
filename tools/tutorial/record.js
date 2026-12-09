@@ -211,8 +211,7 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await spot('#page-ledger .hero-card', 2600); await clear();
   await scrollTo('.rank-row', 'center');
   await say('钱都花在哪了，|一眼就知道', 0); await spot('#page-ledger .rank-row', 3000, 6); await clear();
-  await scrollTop();
-  await say('点「按年」，|看一整年花了多少、每月多少', 0); await wait(600); await tap('[data-lmode=year]', { after: 900 });
+  await say('点「按年」，|看一整年花了多少、每月多少', 0); await scrollTop(); await wait(300); await tap('[data-lmode=year]', { after: 900 });
   await spot('#page-ledger .hero-card', 2400); await clear();
   await scrollTo('.mbars', 'center'); await spot('.mbars', 2600, 6); await clear();
   await scrollTop(); await tap('[data-lmode=month]', { hint: 300, after: 300 });

@@ -2609,6 +2609,116 @@
    "cat": "food",
    "amountFen": 950,
    "note": ""
+  },
+  {
+   "id": "LY0",
+   "ts": 1790000000000,
+   "device": "d_A",
+   "type": "life",
+   "date": "2026-09-03",
+   "dir": "out",
+   "cat": "veg",
+   "amountFen": 62000,
+   "note": ""
+  },
+  {
+   "id": "LY1",
+   "ts": 1790000001000,
+   "device": "d_A",
+   "type": "life",
+   "date": "2026-09-15",
+   "dir": "out",
+   "cat": "food",
+   "amountFen": 41000,
+   "note": ""
+  },
+  {
+   "id": "LY2",
+   "ts": 1790000002000,
+   "device": "d_A",
+   "type": "life",
+   "date": "2026-09-20",
+   "dir": "in",
+   "cat": "salary",
+   "amountFen": 380000,
+   "note": ""
+  },
+  {
+   "id": "LY3",
+   "ts": 1790000003000,
+   "device": "d_A",
+   "type": "life",
+   "date": "2026-10-02",
+   "dir": "out",
+   "cat": "trip",
+   "amountFen": 180000,
+   "note": ""
+  },
+  {
+   "id": "LY4",
+   "ts": 1790000004000,
+   "device": "d_A",
+   "type": "life",
+   "date": "2026-10-08",
+   "dir": "out",
+   "cat": "veg",
+   "amountFen": 58000,
+   "note": ""
+  },
+  {
+   "id": "LY5",
+   "ts": 1790000005000,
+   "device": "d_A",
+   "type": "life",
+   "date": "2026-10-20",
+   "dir": "in",
+   "cat": "salary",
+   "amountFen": 380000,
+   "note": ""
+  },
+  {
+   "id": "LY6",
+   "ts": 1790000006000,
+   "device": "d_A",
+   "type": "life",
+   "date": "2026-11-05",
+   "dir": "out",
+   "cat": "veg",
+   "amountFen": 60500,
+   "note": ""
+  },
+  {
+   "id": "LY7",
+   "ts": 1790000007000,
+   "device": "d_A",
+   "type": "life",
+   "date": "2026-11-11",
+   "dir": "out",
+   "cat": "shop",
+   "amountFen": 96000,
+   "note": ""
+  },
+  {
+   "id": "LY8",
+   "ts": 1790000008000,
+   "device": "d_A",
+   "type": "life",
+   "date": "2026-11-18",
+   "dir": "out",
+   "cat": "med",
+   "amountFen": 23000,
+   "note": ""
+  },
+  {
+   "id": "LY9",
+   "ts": 1790000009000,
+   "device": "d_A",
+   "type": "life",
+   "date": "2026-11-20",
+   "dir": "in",
+   "cat": "salary",
+   "amountFen": 380000,
+   "note": ""
   }
  ],
  "lastBackupTs": 1796719734767

@@ -713,7 +713,25 @@ body.entry-open { overflow: hidden; }
 .bm-cap b { font-size: 19px; margin-left: 4px; color: var(--ink); font-variant-numeric: tabular-nums; }
 .bm-cap b.up { color: var(--red); } .bm-cap b.down { color: var(--green); }
 .bm-cap .link-btn { flex: none; font-size: 15px; }
-.loan-sub { margin-top: 10px; font-size: 14px; color: var(--muted); line-height: 1.7; font-variant-numeric: tabular-nums; }
+.loan-sub { margin-top: 10px; font-size: 14px; color: var(--muted); line-height: 1.7; }
+.loan-h { margin: 12px 0 2px; font-size: 14px; color: var(--muted); }
+.loan-row { display: flex; justify-content: space-between; align-items: center; min-height: 40px; border-top: 1px solid var(--line); font-size: 16px; }
+.loan-row b { font-variant-numeric: tabular-nums; }
+/* 记一笔：借还页 */
+.loan-grid { grid-template-columns: 1fr 1fr; gap: 8px; padding: 6px 12px 12px; }
+.lg-h { grid-column: 1 / -1; font-size: 14px; color: var(--muted); padding: 6px 2px 0; }
+.lg-note { grid-column: 1 / -1; font-size: 13px; color: var(--muted); text-align: center; padding-top: 6px; }
+.loan-btn {
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 8px; align-items: center; text-align: left;
+  min-height: 72px; padding: 10px 10px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink);
+}
+.loan-btn .cb { grid-row: 1 / 3; width: 44px; height: 44px; }
+.loan-btn .lb-t { font-size: 16px; font-weight: 700; line-height: 1.25; }
+.loan-btn .lb-d { font-size: 13px; color: var(--muted); }
+.loan-btn .lb-d.in { color: var(--red); }
+.loan-btn.on { border-color: var(--c); background: var(--cs); box-shadow: 0 0 0 2px var(--c) inset; }
+.loan-btn.on .cb { background: var(--c); color: #fff; }
+@media (max-height: 760px) { .loan-btn { min-height: 62px; padding: 8px; } .loan-btn .cb { width: 38px; height: 38px; } .lg-note { display: none; } }
 .cal-nav button[data-by="-1"] .ic, .cal-nav button[data-ly="-1"] .ic { transform: rotate(90deg); }
 .cal-nav button[data-by="1"] .ic, .cal-nav button[data-ly="1"] .ic { transform: rotate(-90deg); }
 .list-item .amt.loan { color: var(--muted); font-weight: 600; }

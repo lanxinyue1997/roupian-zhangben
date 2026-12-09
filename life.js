@@ -1,7 +1,7 @@
 /*
  * life.js —— 中间的「+」：记一笔（生活账 / 经营账都在这里记），以及账本页里的「生活账本」
  *
- * 生活账的记录长这样：{ type: 'life', date, dir: 'out'|'in', cat, amountFen, note }
+ * 生活账的记录长这样：{ type: 'life', date, dir: 'out'|'in', cat, amountFen, note, who（借还才有：跟谁） }
  * 它不会算进摆摊的利润（calc.js 的 summarizeRange 会跳过它）。
  * 经营账从这里记，和首页的快捷按钮记的是同一种记录：支出 → purchase，收入 → extra（营业额）。
  */
@@ -19,15 +19,25 @@
       ['phone', '话费网费', 'phone', 's'], ['house', '住房', 'house', 'n'], ['med', '看病买药', 'med', 'r'], ['kid', '孩子', 'kid', 'o'],
       ['study', '学习', 'study', 'b'], ['gift', '人情', 'gift', 'r'], ['hongbao', '发红包', 'hongbao', 'r'], ['fun', '娱乐', 'fun', 'p'],
       ['mahjong', '麻将', 'tile', 'n'], ['wine', '烟酒', 'wine', 'p'], ['pet', '宠物', 'paw', 'n'], ['trip', '旅行', 'trip', 'b'],
-      ['repay', '还款', 'coinOut', 'p'], ['lend', '借出', 'iouOut', 'b'], ['other', '其他', 'dots', 's']
+      ['other', '其他', 'dots', 's']
     ],
     in: [
       ['salary', '工资', 'wallet', 'r'], ['biz', '生意', 'store', 'o'], ['parttime', '兼职', 'bike', 'b'], ['invest', '理财', 'rise', 'p'],
       ['hongbao', '收红包', 'hongbao', 'r'], ['gift', '人情', 'gift', 'k'], ['reimburse', '报销', 'receipt', 's'], ['refund', '退款', 'back', 'b'],
-      ['second', '卖二手', 'tag', 'n'], ['mahjong', '麻将', 'tile', 'n'],
-      ['borrow', '借款', 'coinIn', 'p'], ['collect', '收回借款', 'iouIn', 'b'], ['other', '其他', 'dots', 's']
+      ['second', '卖二手', 'tag', 'n'], ['mahjong', '麻将', 'tile', 'n'], ['other', '其他', 'dots', 's']
+    ],
+    // 借还：单独一页，四个大按钮。最后一项是钱的方向（in 钱进来 / out 钱出去）
+    loan: [
+      ['borrow', '我借了别人的钱', 'coinIn', 'p', 'in'], ['repay', '我还了别人的钱', 'coinOut', 'p', 'out'],
+      ['lend', '别人借了我的钱', 'iouOut', 'b', 'out'], ['collect', '别人还了我的钱', 'iouIn', 'b', 'in']
     ]
   };
+  var LOAN_ASK = { borrow: '跟谁借的？写名字', repay: '还给谁？写名字', lend: '谁借的？写名字', collect: '谁还的？写名字' };
+  function loanPhrase(cat, who) {
+    who = String(who || '').trim() || '别人';
+    return { borrow: '借了 ' + who + ' 的钱', repay: '还了 ' + who + ' 的钱', lend: who + ' 借了我的钱', collect: who + ' 还了我的钱' }[cat];
+  }
+  function loanDir(cat) { return cat === 'borrow' || cat === 'collect' ? 'in' : 'out'; }
   var BIZ_COLOR = { meat: 'r', noodle: 'o', gas: 'y', seasoning: 'n', pack: 'b', other: 's' };
   function bizCats(dir) {
     if (dir === 'in') return [['am', '早市', 'sun', 'y'], ['pm', '晚市', 'moon', 'p']];
@@ -36,7 +46,9 @@
   function catsOf(book, dir) { return book === 'life' ? LIFE[dir] : bizCats(dir); }
   function findCat(book, dir, id) {
     var list = catsOf(book, dir);
-    return list.filter(function (c) { return c[0] === id; })[0] || list[list.length - 1];
+    var hit = list.filter(function (c) { return c[0] === id; })[0];
+    if (!hit && book === 'life') hit = LIFE.loan.filter(function (c) { return c[0] === id; })[0];
+    return hit || list[list.length - 1];
   }
   function catBubble(c, size) {
     return '<span class="cb t-' + c[3] + '">' + ic(c[2], size || 26) + '</span>';
@@ -73,7 +85,7 @@
 
   function open(opt) {
     opt = opt || {};
-    E = { book: opt.book || 'life', dir: 'out', cat: null, expr: '', date: A.today(), note: '', forPid: null };
+    E = { book: opt.book || 'life', dir: 'out', cat: null, expr: '', date: A.today(), note: '', who: '', forPid: null };
     pickDefaultCat();
     var box = document.createElement('div');
     box.className = 'entry'; box.id = 'entry';
@@ -113,11 +125,13 @@
       '<div class="en-dir" role="tablist" aria-label="支出还是收入">' +
         '<button data-dir="out" role="tab" aria-selected="' + (E.dir === 'out') + '"' + (E.dir === 'out' ? ' class="on"' : '') + '>' + (E.book === 'biz' ? '进货花钱' : '支出') + '</button>' +
         '<button data-dir="in" role="tab" aria-selected="' + (E.dir === 'in') + '"' + (E.dir === 'in' ? ' class="on"' : '') + '>' + (E.book === 'biz' ? '营业额' : '收入') + '</button>' +
+        (E.book === 'life' ? '<button data-dir="loan" role="tab" aria-selected="' + (E.dir === 'loan') + '"' + (E.dir === 'loan' ? ' class="on"' : '') + '>借还</button>' : '') +
       '</div>' +
+      (E.dir === 'loan' ? loanGrid() :
       '<div class="en-cats' + (cats.length <= 6 ? ' few' : '') + '" id="enCats">' + cats.map(function (c) {
         return '<button class="en-cat' + (c[0] === E.cat ? ' on' : '') + '" data-cat="' + c[0] + '" aria-pressed="' + (c[0] === E.cat) + '">' +
           catBubble(c) + '<span>' + esc(c[1]) + '</span></button>';
-      }).join('') + '</div>' +
+      }).join('') + '</div>') +
       '<div class="en-pad">' +
         '<div class="en-amt">' +
           '<span class="en-cn" id="enCn"></span>' +
@@ -125,8 +139,9 @@
         '</div>' +
         '<div class="en-meta">' +
           '<button class="en-date" id="enDate">' + ic('cal', 18) + '<span id="enDateT"></span></button>' +
-          '<input id="enNote" type="text" autocomplete="off" aria-label="备注" maxlength="40">' +
+          '<input id="enNote" type="text" autocomplete="off" aria-label="' + (E.dir === 'loan' ? '跟谁' : '备注') + '" maxlength="' + (E.dir === 'loan' ? 12 : 40) + '">' +
         '</div>' +
+        (E.dir === 'loan' ? '<div class="en-for" id="enWho"></div>' : '') +
         (E.book === 'biz' && E.dir === 'out' ?
           '<div class="en-for" id="enFor"><span>算给' + A.tip('选了商品，这笔钱只算进它的成本；「通用」按营业额比例分给所有商品；「一次性」是摊车、广告这类，不算进当天利润和单份成本，只算进总账和回本。') + '</span>' +
             '<button data-for="">通用</button>' +
@@ -145,16 +160,61 @@
       '</div>';
     box.innerHTML = html;
     var note = $('enNote');
-    note.value = E.note;
-    note.oninput = function () { E.note = note.value; };
+    note.value = E.dir === 'loan' ? E.who : E.note;
+    note.oninput = function () {
+      if (E.dir === 'loan') { E.who = note.value; markWho(); } else E.note = note.value;
+    };
     refreshPad();
     var on = box.querySelector('.en-cat.on');
     if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
   }
 
+  // 借还页：分两组的四个大按钮，写清钱是进来还是出去
+  function loanGrid() {
+    function btn(c) {
+      var on = c[0] === E.cat;
+      return '<button class="loan-btn t-' + c[3] + (on ? ' on' : '') + '" data-cat="' + c[0] + '" aria-pressed="' + on + '">' +
+        catBubble(c, 24) + '<span class="lb-t">' + c[1] + '</span>' +
+        '<span class="lb-d ' + c[4] + '">' + (c[4] === 'in' ? '钱进来' : '钱出去') + '</span></button>';
+    }
+    var Lo = LIFE.loan;
+    return '<div class="en-cats loan-grid" id="enCats">' +
+      '<div class="lg-h">我找别人借</div>' + btn(Lo[0]) + btn(Lo[1]) +
+      '<div class="lg-h">别人找我借</div>' + btn(Lo[2]) + btn(Lo[3]) +
+      '<div class="lg-note">借还的钱不算收入和支出，在「账本 → 生活账本」里按人算谁欠谁</div></div>';
+  }
+  // 名字小按钮：还钱时列出我欠着的人，收钱时列出欠我的人，其他时候列出最近记过的人
+  function whoChips() {
+    var box = $('enWho'); if (!box) return;
+    var sm = C.loanSummary(S.get().records), list = [], head = '常用';
+    if (E.cat === 'repay') { head = '我欠'; list = sm.owe.map(function (x) { return [x.who, x.who + ' ' + yuan(x.fen)]; }); }
+    else if (E.cat === 'collect') { head = '欠我'; list = sm.owed.map(function (x) { return [x.who, x.who + ' ' + yuan(x.fen)]; }); }
+    else {
+      var seen = {};
+      S.get().records.slice().reverse().forEach(function (r) {
+        var w = String(r.who || '').trim();
+        if (!r.deleted && r.type === 'life' && w && !seen[w] && list.length < 8) { seen[w] = 1; list.push([w, w]); }
+      });
+    }
+    list = list.filter(function (x) { return x[0] !== '没写名字'; });
+    box.hidden = !list.length;
+    box.innerHTML = '<span>' + head + '</span>' + list.map(function (x) {
+      return '<button data-who="' + esc(x[0]) + '">' + esc(x[1]) + '</button>';
+    }).join('');
+    markWho();
+  }
+  function markWho() {
+    var box = $('enWho'); if (!box) return;
+    box.querySelectorAll('[data-who]').forEach(function (b) {
+      var on = b.dataset.who === E.who.trim(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+    });
+  }
+
   function refreshPad() {
-    var c = findCat(E.book, E.dir, E.cat);
+    var c = findCat(E.book, E.dir, E.cat), loan = E.dir === 'loan';
     $('enCn').innerHTML = catBubble(c, 20) + '<span>' + esc(E.book === 'biz' && E.dir === 'in' ? c[1] + '营业额' : c[1]) + '</span>';
+    var num = $('enAmt').parentNode, inDir = loan ? loanDir(E.cat) === 'in' : E.dir === 'in';
+    num.classList.toggle('in', inDir); num.classList.toggle('out', !inDir);
     var shown = (E.expr || '0').replace(/-/g, '−');
     $('enAmt').textContent = '¥' + shown;
     var hasOp = /[+\-]/.test(E.expr.slice(1));
@@ -162,7 +222,8 @@
     $('enEq').textContent = hasOp && !isNaN(v) ? '= ' + yuan(v) : '';
     $('enDateT').textContent = dateLabel(E.date);
     var isOther = E.cat === 'other';
-    $('enNote').placeholder = E.book === 'biz' && E.dir === 'out' && isOther ? '买了什么（要写）' : '备注（可不填）';
+    $('enNote').placeholder = loan ? LOAN_ASK[E.cat] : E.book === 'biz' && E.dir === 'out' && isOther ? '买了什么（要写）' : '备注（可不填）';
+    if (loan) whoChips();
     var fr = $('enFor');
     if (fr) fr.querySelectorAll('[data-for]').forEach(function (b) {
       var on = b.dataset.for === E.forPid;
@@ -199,6 +260,19 @@
     var note = E.note.trim();
     var c = findCat(E.book, E.dir, E.cat);
     var name = c[1], tail = E.date === A.today() ? '' : '（记到 ' + dateLabel(E.date) + '）';
+    if (E.dir === 'loan') {
+      var who = E.who.trim();
+      if (!who) { A.toast(LOAN_ASK[c[0]].replace('？写名字', '？请写上名字')); $('enNote').focus(); return; }
+      var d = loanDir(c[0]);
+      S.add({ type: 'life', date: E.date, dir: d, cat: c[0], amountFen: fen, note: '', who: who });
+      lastCat.lifeloan = c[0];
+      A.toast('已记：' + loanPhrase(c[0], who) + ' ' + (d === 'in' ? '+' : '-') + yuan(fen) + tail, 3000);
+      if (window.navigator.vibrate) navigator.vibrate(25);
+      A.refresh();
+      if (again) { E.expr = ''; E.who = ''; $('enNote').value = ''; refreshPad(); }
+      else close();
+      return;
+    }
     if (E.book === 'life') {
       S.add({ type: 'life', date: E.date, dir: E.dir, cat: c[0], amountFen: fen, note: note });
     } else if (E.dir === 'out') {
@@ -234,11 +308,12 @@
     }
     if ((b = e.target.closest('[data-cat]'))) {
       E.cat = b.dataset.cat; E.forPid = defaultFor();
-      box.querySelectorAll('.en-cat').forEach(function (x) {
+      box.querySelectorAll('.en-cat, .loan-btn').forEach(function (x) {
         var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on);
       });
       refreshPad(); return;
     }
+    if ((b = e.target.closest('[data-who]'))) { E.who = b.dataset.who; $('enNote').value = E.who; markWho(); return; }
     if ((b = e.target.closest('[data-for]'))) { E.forPid = b.dataset.for; refreshPad(); return; }
     if (e.target.closest('#enDate')) { openDatePicker(); return; }
     if ((b = e.target.closest('[data-k]'))) {
@@ -341,7 +416,7 @@
         d.items.map(function (r) {
           var c = findCat('life', r.dir === 'in' ? 'in' : 'out', r.cat), loan = C.isLoan(r);
           return '<div class="list-item">' + catBubble(c, 20) +
-            '<div class="li-main"><span class="li-t">' + esc(c[1]) + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span>' +
+            '<div class="li-main"><span class="li-t">' + esc(loan ? loanPhrase(r.cat, r.who) : c[1]) + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span>' +
             (loan ? '<span class="li-s">不计收支</span>' : '') + '</div>' +
             '<span class="amt' + (loan ? ' loan' : r.dir === 'in' ? ' up' : '') + '">' + (r.dir === 'in' ? '+' : '-') + C.fmt(r.amountFen) + '</span>' +
             '<button class="x" data-ldel="' + r.id + '" aria-label="删除">' + ic('x', 18) + '</button></div>';
@@ -422,11 +497,19 @@
   function loanCard() {
     var s = C.loanSummary(S.get().records);
     if (!s.any) return '';
+    function rows(list, mine) {
+      return list.map(function (x) {
+        return '<div class="loan-row"><span>' + esc(mine ? '欠 ' + x.who : x.who + ' 欠我') + '</span><b>' + yuan(x.fen) + '</b></div>';
+      }).join('');
+    }
     return '<div class="card"><div class="card-title">借钱还钱' +
-      A.tip('所有日子加在一起算：还欠别人 = 借款 − 还款，别人还欠我 = 借出 − 收回借款。只按账本里记过的算，以前借的钱没记过的话，这里会算少。这些钱不算进收入、支出和结余。') + '</div>' +
+      A.tip('按人分开算，所有日子加在一起：我欠某人 = 借他的 − 还他的；某人欠我 = 借给他的 − 他还我的。只按账本里记过的算，以前借的没记过的话，这里会算少。这些钱不算进收入、支出和结余。') + '</div>' +
       '<div class="kv"><div><span>我还欠别人</span><b>' + yuan(s.oweFen) + '</b></div>' +
       '<div><span>别人还欠我</span><b>' + yuan(s.owedFen) + '</b></div></div>' +
-      '<div class="loan-sub">借来 ' + yuan(s.borrowFen) + ' · 已还 ' + yuan(s.repayFen) + '<br>借出 ' + yuan(s.lendFen) + ' · 已收回 ' + yuan(s.collectFen) + '</div></div>';
+      (s.owe.length ? '<div class="loan-h">我欠的</div>' + rows(s.owe, true) : '') +
+      (s.owed.length ? '<div class="loan-h">欠我的</div>' + rows(s.owed, false) : '') +
+      (s.settled ? '<div class="loan-sub">已经两清的：' + s.settled + ' 人</div>' : '') +
+      '<div class="loan-sub">记借钱还钱：点下面的「+」→「借还」</div></div>';
   }
 
   document.getElementById('page-ledger').addEventListener('click', function (e) {
@@ -445,7 +528,7 @@
       var r = S.get().records.filter(function (q) { return q.id === id; })[0];
       if (!r) return;
       var c = findCat('life', r.dir === 'in' ? 'in' : 'out', r.cat);
-      var text = c[1] + (r.note ? '·' + r.note : '') + ' ' + yuan(r.amountFen);
+      var text = (C.isLoan(r) ? loanPhrase(r.cat, r.who) : c[1]) + (r.note ? '·' + r.note : '') + ' ' + yuan(r.amountFen);
       S.remove(id);
       window.Ledger.render();
       A.toast('已删除 ' + text, 5000, { label: '撤销', fn: function () { S.restore(id); window.Ledger.render(); A.toast('已找回 ' + text); } });
