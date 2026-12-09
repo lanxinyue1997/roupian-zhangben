@@ -502,7 +502,7 @@
         return '<div class="loan-row"><span>' + esc(mine ? '欠 ' + x.who : x.who + ' 欠我') + '</span><b>' + yuan(x.fen) + '</b></div>';
       }).join('');
     }
-    return '<div class="card"><div class="card-title">借钱还钱' +
+    return '<div class="card loan-card"><div class="card-title">借钱还钱' +
       A.tip('按人分开算，所有日子加在一起：我欠某人 = 借他的 − 还他的；某人欠我 = 借给他的 − 他还我的。只按账本里记过的算，以前借的没记过的话，这里会算少。这些钱不算进收入、支出和结余。') + '</div>' +
       '<div class="kv"><div><span>我还欠别人</span><b>' + yuan(s.oweFen) + '</b></div>' +
       '<div><span>别人还欠我</span><b>' + yuan(s.owedFen) + '</b></div></div>' +

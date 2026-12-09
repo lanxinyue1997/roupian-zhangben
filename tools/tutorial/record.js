@@ -204,6 +204,13 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await say('点「完成」就记好了', 0); await wait(600); await tap('#enKeys [data-k="ok"]', { after: 1600 });
   await say('摆摊的进货、营业额要补记，|点「经营账本」也能记', 0); await wait(600); await tap('#btnAdd', { after: 700 });
   await tap('#entry [data-book=biz]', { after: 900 }); await spot('#enCats', 2400); await clear();
+  await tap('#entry [data-book=life]', { hint: 300, after: 700 });
+  await say('借钱还钱点「借还」，|分清是我借别人，还是别人借我', 0); await wait(900); await tap('#entry [data-dir=loan]', { after: 900 });
+  await spot('#entry .loan-grid', 3200, 6); await clear();
+  await say('比如跟张姐借了 2000，|点「我借了别人的钱」', 0); await wait(900); await tap('#entry [data-cat=borrow]', { after: 700 });
+  for (const k of ['2', '0', '0', '0']) await tap('#enKeys [data-k="' + k + '"]', { hint: 380, after: 250, sound: 'key' });
+  await say('一定要写上是谁，|以后谁欠谁才算得清', 0); await wait(600); await tap('#enNote', { after: 400 }); await type('张姐', 450);
+  await wait(600); await tap('#enKeys [data-k="ok"]', { after: 1600 });
   await tap('#enClose', { after: 700 });
   await say('想看这个月花了多少，|点「账本」，再点「生活账本」', 0); await wait(600);
   await tap('.tabbar [data-page=ledger]', { after: 700 }); await scrollTop();
@@ -211,6 +218,8 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await spot('#page-ledger .hero-card', 2600); await clear();
   await scrollTo('.rank-row', 'center');
   await say('钱都花在哪了，|一眼就知道', 0); await spot('#page-ledger .rank-row', 3000, 6); await clear();
+  await scrollTo('.loan-card', 'center');
+  await say('借的钱不算花销，|这里单独记着欠谁多少', 0); await spot('#page-ledger .loan-card', 3200, 6); await clear();
   await say('点「按年」，|看一整年花了多少、每月多少', 0); await scrollTop(); await wait(300); await tap('[data-lmode=year]', { after: 900 });
   await spot('#page-ledger .hero-card', 2400); await clear();
   await scrollTo('.mbars', 'center'); await spot('.mbars', 2600, 6); await clear();
