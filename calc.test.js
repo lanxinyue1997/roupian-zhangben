@@ -450,3 +450,18 @@ test('借钱还钱：还欠别人 / 别人还欠我', () => {
   assert.equal(C.loanSummary([L('out', 'repay', 5000)]).oweFen, 0);   // 以前借的没记，不会变成负数
   assert.equal(C.loanSummary([L('out', 'food', 5000)]).any, false);
 });
+
+test('借款还款不算进收入、支出和分类，但留在当天的明细里', () => {
+  const L = (date, dir, cat, fen) => ({ type: 'life', date, dir, cat, amountFen: fen, ts: 1 });
+  const recs = [L('2026-12-01', 'in', 'borrow', 1000000), L('2026-12-02', 'out', 'repay', 300000),
+                L('2026-12-02', 'out', 'food', 1500), L('2026-11-03', 'out', 'lend', 50000)];
+  const M = C.summarizeLife(recs, '2026-12-01', '2026-12-31');
+  assert.equal(M.inFen, 0);
+  assert.equal(M.outFen, 1500);
+  assert.deepEqual(M.byCat.out, [['food', 1500]]);
+  assert.equal(M.days.length, 2);                       // 只有借款的那天也列出来
+  assert.equal(M.days[1].items[0].cat, 'borrow');
+  assert.equal(M.days[1].inFen, 0);
+  const Y = C.summarizeLifeYear(recs, 2026, '2026-12-09');
+  assert.equal(Y.monthsCounted, 1);                     // 11 月只有借出，不算“开始记账”
+});

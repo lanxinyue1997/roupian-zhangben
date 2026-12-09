@@ -301,7 +301,7 @@
     return '<div class="cal-nav"><button ' + attr + '="-1"' + (canPrev ? '' : ' disabled') + ' aria-label="往前">' + ic('down', 20) + '</button>' +
       '<b>' + label + '</b><button ' + attr + '="1"' + (canNext ? '' : ' disabled') + ' aria-label="往后">' + ic('down', 20) + '</button></div>';
   }
-  var BAL_TIP = '结余 = 收入 − 支出（借款、还款也算在里面）。红色是有剩，绿色是花超了。摆摊赚的钱在「经营账本」里看。';
+  var BAL_TIP = '结余 = 收入 − 支出。红色是有剩，绿色是花超了。借款、还款这些不算收入和支出，单独在「借钱还钱」里算。摆摊赚的钱在「经营账本」里看。';
 
   function renderLedger(el, prefix) {
     var td = A.today();
@@ -339,10 +339,11 @@
       html += '<div class="card life-day"><div class="ld-head"><span>' + dayHead(d.date) + '</span><span class="ld-sum">' +
         (d.inFen ? '<em class="up">收 ' + yuan(d.inFen) + '</em>' : '') + (d.outFen ? '<em>支 ' + yuan(d.outFen) + '</em>' : '') + '</span></div>' +
         d.items.map(function (r) {
-          var c = findCat('life', r.dir === 'in' ? 'in' : 'out', r.cat);
+          var c = findCat('life', r.dir === 'in' ? 'in' : 'out', r.cat), loan = C.isLoan(r);
           return '<div class="list-item">' + catBubble(c, 20) +
-            '<div class="li-main"><span class="li-t">' + esc(c[1]) + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span></div>' +
-            '<span class="amt' + (r.dir === 'in' ? ' up' : '') + '">' + (r.dir === 'in' ? '+' : '-') + C.fmt(r.amountFen) + '</span>' +
+            '<div class="li-main"><span class="li-t">' + esc(c[1]) + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span>' +
+            (loan ? '<span class="li-s">不计收支</span>' : '') + '</div>' +
+            '<span class="amt' + (loan ? ' loan' : r.dir === 'in' ? ' up' : '') + '">' + (r.dir === 'in' ? '+' : '-') + C.fmt(r.amountFen) + '</span>' +
             '<button class="x" data-ldel="' + r.id + '" aria-label="删除">' + ic('x', 18) + '</button></div>';
         }).join('') + '</div>';
     });
@@ -422,7 +423,7 @@
     var s = C.loanSummary(S.get().records);
     if (!s.any) return '';
     return '<div class="card"><div class="card-title">借钱还钱' +
-      A.tip('所有日子加在一起算：还欠别人 = 借款 − 还款，别人还欠我 = 借出 − 收回借款。只按账本里记过的算，以前借的钱没记过的话，这里会算少。') + '</div>' +
+      A.tip('所有日子加在一起算：还欠别人 = 借款 − 还款，别人还欠我 = 借出 − 收回借款。只按账本里记过的算，以前借的钱没记过的话，这里会算少。这些钱不算进收入、支出和结余。') + '</div>' +
       '<div class="kv"><div><span>我还欠别人</span><b>' + yuan(s.oweFen) + '</b></div>' +
       '<div><span>别人还欠我</span><b>' + yuan(s.owedFen) + '</b></div></div>' +
       '<div class="loan-sub">借来 ' + yuan(s.borrowFen) + ' · 已还 ' + yuan(s.repayFen) + '<br>借出 ' + yuan(s.lendFen) + ' · 已收回 ' + yuan(s.collectFen) + '</div></div>';

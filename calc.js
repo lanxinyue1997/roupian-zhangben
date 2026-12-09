@@ -487,18 +487,23 @@
    *     byCat: { out: [[分类, 分], …从多到少], in: […] },
    *     days: [{ date, outFen, inFen, items: [记录, …新的在前] }, …新的日子在前] }
    */
+  // 借钱还钱不算收入和支出（借来的钱不是赚的，还钱也不是花掉），只在「借钱还钱」里单独算
+  var LOAN_CATS = { in: { borrow: 1, collect: 1 }, out: { repay: 1, lend: 1 } };
+  function isLoan(r) { return !!LOAN_CATS[r.dir === 'in' ? 'in' : 'out'][r.cat]; }
+
   function summarizeLife(records, from, to) {
     var res = { outFen: 0, inFen: 0, balanceFen: 0, byCat: { out: [], in: [] }, days: [] };
     var cat = { out: {}, in: {} }, byDate = {};
     for (var i = 0; i < records.length; i++) {
       var r = records[i];
       if (r.deleted || r.type !== 'life' || !r.date || r.date < from || r.date > to) continue;
-      var dir = r.dir === 'in' ? 'in' : 'out', fen = r.amountFen || 0;
+      var dir = r.dir === 'in' ? 'in' : 'out', fen = r.amountFen || 0, loan = isLoan(r);
+      var d = byDate[r.date] || (byDate[r.date] = { date: r.date, outFen: 0, inFen: 0, items: [] });
+      d.items.push(r);
+      if (loan) continue;
       res[dir + 'Fen'] += fen;
       cat[dir][r.cat] = (cat[dir][r.cat] || 0) + fen;
-      var d = byDate[r.date] || (byDate[r.date] = { date: r.date, outFen: 0, inFen: 0, items: [] });
       d[dir + 'Fen'] += fen;
-      d.items.push(r);
     }
     res.balanceFen = res.inFen - res.outFen;
     ['out', 'in'].forEach(function (k) {
@@ -526,7 +531,7 @@
     all.days.forEach(function (d) {
       var mi = Number(d.date.slice(5, 7));
       months[mi - 1].outFen += d.outFen; months[mi - 1].inFen += d.inFen;
-      if (mi < firstM) firstM = mi;
+      if ((d.outFen || d.inFen) && mi < firstM) firstM = mi;
     });
     var lastM = today && today.slice(0, 4) === y ? Number(today.slice(5, 7)) : 12;
     var count = firstM > 12 ? 0 : Math.max(1, lastM - firstM + 1);
@@ -563,7 +568,7 @@
     findSku: findSku, skuLabel: skuLabel, measuredCosts: measuredCosts, dateMinus: dateMinus,
     rangeOf: rangeOf, summarizeRange: summarizeRange, payback: payback,
     shiftMonth: shiftMonth, monthCells: monthCells,
-    evalAmount: evalAmount, summarizeLife: summarizeLife, summarizeLifeYear: summarizeLifeYear, loanSummary: loanSummary
+    evalAmount: evalAmount, isLoan: isLoan, summarizeLife: summarizeLife, summarizeLifeYear: summarizeLifeYear, loanSummary: loanSummary
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Calc; // 给测试用

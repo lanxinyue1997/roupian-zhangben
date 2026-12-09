@@ -716,3 +716,4 @@ body.entry-open { overflow: hidden; }
 .loan-sub { margin-top: 10px; font-size: 14px; color: var(--muted); line-height: 1.7; font-variant-numeric: tabular-nums; }
 .cal-nav button[data-by="-1"] .ic, .cal-nav button[data-ly="-1"] .ic { transform: rotate(90deg); }
 .cal-nav button[data-by="1"] .ic, .cal-nav button[data-ly="1"] .ic { transform: rotate(-90deg); }
+.list-item .amt.loan { color: var(--muted); font-weight: 600; }
