@@ -211,7 +211,6 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   for (const k of ['2', '0', '0', '0']) await tap('#enKeys [data-k="' + k + '"]', { hint: 380, after: 250, sound: 'key' });
   await say('一定要写上是谁，|以后谁欠谁才算得清', 0); await wait(600); await tap('#enNote', { after: 400 }); await type('张姐', 450);
   await wait(600); await tap('#enKeys [data-k="ok"]', { after: 1600 });
-  await tap('#enClose', { after: 700 });
   await say('想看这个月花了多少，|点「账本」，再点「生活账本」', 0); await wait(600);
   await tap('.tabbar [data-page=ledger]', { after: 700 }); await scrollTop();
   await tap('.book-seg [data-book=life]', { after: 900 });
