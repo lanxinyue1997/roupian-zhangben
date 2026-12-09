@@ -8,7 +8,7 @@
   S.load();
 
   // 版本号：和 sw.js 里的 VERSION 一起改（calc.test.js 会检查两边一致）
-  var VERSION = 'v9';
+  var VERSION = 'v10';
   // 出错时记下来（跟着备份文件一起导出），家里人说“坏了”时能查到是哪里
   function logErr(msg, where) {
     S.logError({ ts: Date.now(), ver: VERSION, msg: String(msg || '').slice(0, 300), where: String(where || '').slice(0, 200), page: (state && state.page) || '' });
@@ -1248,7 +1248,15 @@
     $: $, esc: esc, yuan: yuan, today: today, settings: settings, toast: toast, hhmm: hhmm,
     costInfo: costInfo, catName: catName, openSheet: openSheet, closeSheet: closeSheet, purchaseText: purchaseText, unitOfProduct: unitOfProduct,
     mainUnit: mainUnit, tip: tip, hoursRows: hoursRows, ic: I.svg, mascot: I.mascot, TIP_SHORT: TIP_SHORT, needBackup: needBackup, daysSinceBackup: daysSinceBackup,
-    show: function (p) { show(p); }
+    show: function (p) { show(p); }, page: function () { return state.page; },
+    PURCHASE_CATS: PURCHASE_CATS,
+    // 在别处（比如「+」记一笔）记完账后，把当前页面重画一遍，不跳回顶部
+    refresh: function () {
+      if (state.page === 'today') renderToday();
+      else if (state.page === 'ledger' && window.Ledger) window.Ledger.render();
+      else if (state.page === 'calc') renderCalc();
+      else if (state.page === 'shop') renderShop();
+    }
   };
 
   // =====================================================
@@ -1266,7 +1274,14 @@
     window.scrollTo(0, 0);
   }
   $('tabbar').addEventListener('click', function (e) {
-    var b = e.target.closest('button'); if (b) show(b.dataset.page);
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'btnAdd') {
+      // 在账本页看着经营账本时，默认记经营账；其他时候默认记生活账（摆摊的快捷记账在「今日」）
+      var biz = state.page === 'ledger' && window.Ledger && window.Ledger.book() === 'biz';
+      window.Life.open({ book: biz ? 'biz' : 'life' });
+      return;
+    }
+    show(b.dataset.page);
   });
 
   // 手机锁屏再打开时（可能已经过了零点），刷新一下

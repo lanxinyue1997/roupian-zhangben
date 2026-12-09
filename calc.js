@@ -384,7 +384,7 @@
     for (var i = 0; i < records.length; i++) {
       var r = records[i];
       if (r.deleted || !r.date || r.date < from || r.date > to) continue;
-      if (r.type === 'goal') continue;
+      if (r.type === 'goal' || r.type === 'life') continue;   // 生活账不算进摆摊
       (byDate[r.date] = byDate[r.date] || []).push(r);
     }
     var t = { revenueFen: 0, purchaseFen: 0, fixedFen: 0, oneTimeFen: 0, realProfitFen: 0,
@@ -461,13 +461,65 @@
     return { blanks: blanks, dates: dates, from: dates[0], to: dates[n - 1] };
   }
 
+  /**
+   * 记账键盘上的算式：'12.5+3-1' → 1450 分。末尾多按的 + / − 不算；写错了返回 NaN。
+   */
+  function evalAmount(expr) {
+    var s = String(expr == null ? '' : expr).replace(/\s/g, '').replace(/[−–]/g, '-');
+    if (s === '') return 0;
+    if (/[+\-]$/.test(s)) s = s.slice(0, -1);
+    var parts = s.split(/(?=[+\-])/), sum = 0;
+    for (var i = 0; i < parts.length; i++) {
+      var t = parts[i], neg = t.charAt(0) === '-';
+      if (t.charAt(0) === '+' || neg) t = t.slice(1);
+      if (t === '' || /[+\-]/.test(t)) return NaN;
+      var f = toFen(t);
+      if (isNaN(f)) return NaN;
+      sum += neg ? -f : f;
+    }
+    return sum;
+  }
+
+  /**
+   * 生活账汇总（一段日期内）：
+   *   { outFen 支出, inFen 收入, balanceFen 结余,
+   *     byCat: { out: [[分类, 分], …从多到少], in: […] },
+   *     days: [{ date, outFen, inFen, items: [记录, …新的在前] }, …新的日子在前] }
+   */
+  function summarizeLife(records, from, to) {
+    var res = { outFen: 0, inFen: 0, balanceFen: 0, byCat: { out: [], in: [] }, days: [] };
+    var cat = { out: {}, in: {} }, byDate = {};
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (r.deleted || r.type !== 'life' || !r.date || r.date < from || r.date > to) continue;
+      var dir = r.dir === 'in' ? 'in' : 'out', fen = r.amountFen || 0;
+      res[dir + 'Fen'] += fen;
+      cat[dir][r.cat] = (cat[dir][r.cat] || 0) + fen;
+      var d = byDate[r.date] || (byDate[r.date] = { date: r.date, outFen: 0, inFen: 0, items: [] });
+      d[dir + 'Fen'] += fen;
+      d.items.push(r);
+    }
+    res.balanceFen = res.inFen - res.outFen;
+    ['out', 'in'].forEach(function (k) {
+      res.byCat[k] = Object.keys(cat[k]).map(function (c) { return [c, cat[k][c]]; })
+        .sort(function (a, b) { return b[1] - a[1]; });
+    });
+    res.days = Object.keys(byDate).sort().reverse().map(function (dt) {
+      var d = byDate[dt];
+      d.items.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+      return d;
+    });
+    return res;
+  }
+
   var Calc = {
     toFen: toFen, fmt: fmt, ceilDiv: ceilDiv,
     skuCostFen: skuCostFen, breakEvenBowls: breakEvenBowls, profitFor: profitFor,
     sessionFixedFen: sessionFixedFen, summarizeDay: summarizeDay, progress: progress,
     findSku: findSku, skuLabel: skuLabel, measuredCosts: measuredCosts, dateMinus: dateMinus,
     rangeOf: rangeOf, summarizeRange: summarizeRange, payback: payback,
-    shiftMonth: shiftMonth, monthCells: monthCells
+    shiftMonth: shiftMonth, monthCells: monthCells,
+    evalAmount: evalAmount, summarizeLife: summarizeLife
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Calc; // 给测试用

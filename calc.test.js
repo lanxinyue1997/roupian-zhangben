@@ -379,3 +379,38 @@ test('版本号：app.js 和 sw.js 写的是同一个', () => {
   const w = fs.readFileSync(__dirname + '/sw.js', 'utf8').match(/var VERSION = 'zhangben-(v\d+)'/)[1];
   assert.equal(a, w);
 });
+
+test('记账键盘的算式', () => {
+  assert.equal(C.evalAmount('15'), 1500);
+  assert.equal(C.evalAmount('12.5+3-1'), 1450);
+  assert.equal(C.evalAmount('12+'), 1200);          // 末尾多按了 +
+  assert.equal(C.evalAmount('0.1+0.2'), 30);        // 不会出现 0.30000000004
+  assert.equal(C.evalAmount(''), 0);
+  assert.ok(Number.isNaN(C.evalAmount('1..2')));
+  assert.ok(Number.isNaN(C.evalAmount('5++3')));
+});
+
+test('生活账汇总，并且不混进摆摊的账', () => {
+  const recs = [
+    { type: 'life', dir: 'out', cat: 'food', amountFen: 950, date: '2026-12-09', ts: 3 },
+    { type: 'life', dir: 'out', cat: 'bus', amountFen: 550, date: '2026-12-09', ts: 4 },
+    { type: 'life', dir: 'out', cat: 'food', amountFen: 1600, date: '2026-12-07', ts: 1 },
+    { type: 'life', dir: 'in', cat: 'salary', amountFen: 500000, date: '2026-12-01', ts: 0 },
+    { type: 'life', dir: 'out', cat: 'food', amountFen: 99900, date: '2026-12-08', ts: 2, deleted: true },
+    { type: 'life', dir: 'out', cat: 'food', amountFen: 700, date: '2026-11-30', ts: 0 },   // 上个月
+    { type: 'purchase', category: 'meat', amountFen: 30000, date: '2026-12-09', ts: 5 }
+  ];
+  const L = C.summarizeLife(recs, '2026-12-01', '2026-12-31');
+  assert.equal(L.outFen, 3100);
+  assert.equal(L.inFen, 500000);
+  assert.equal(L.balanceFen, 496900);
+  assert.deepEqual(L.byCat.out, [['food', 2550], ['bus', 550]]);
+  assert.deepEqual(L.days.map(d => d.date), ['2026-12-09', '2026-12-07', '2026-12-01']);
+  assert.deepEqual(L.days[0].items.map(r => r.cat), ['bus', 'food']);   // 新记的在前
+  assert.equal(L.days[0].outFen, 1500);
+  // 摆摊账本里看不到生活账
+  const st = { products: [], mainSkuId: null, fixed: {} };
+  const R = C.summarizeRange(recs, st, '2026-12-01', '2026-12-31', {});
+  assert.deepEqual(R.days.map(d => d.date), ['2026-12-09']);
+  assert.equal(R.totals.purchaseFen, 30000);
+});

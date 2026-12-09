@@ -37,7 +37,36 @@
     store: '<path d="M3 10h18l-2-6H5z"/><path d="M5 10v10h14V10M9 20v-5h6v5"/>',
     flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
     gear: '<path d="M12.00 2.50L13.85 2.68L14.76 5.35L16.00 6.01L18.72 5.28L19.90 6.72L18.65 9.24L19.06 10.60L21.50 12.00L21.32 13.85L18.65 14.76L17.99 16.00L18.72 18.72L17.28 19.90L14.76 18.65L13.40 19.06L12.00 21.50L10.15 21.32L9.24 18.65L8.00 17.99L5.28 18.72L4.10 17.28L5.35 14.76L4.94 13.40L2.50 12.00L2.68 10.15L5.35 9.24L6.01 8.00L5.28 5.28L6.72 4.10L9.24 5.35L10.60 4.94z"/><circle cx="12" cy="12" r="3.2"/>',
-    clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>'
+    clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+    // ---- 生活记账的分类 ----
+    meal: '<path d="M6 3v5a2.5 2.5 0 0 0 5 0V3M8.5 10.5V21M8.5 3v5"/><path d="M17.5 21V3c-2 1-3.5 4-3.5 8h3.5"/>',
+    veg: '<path d="M15 9c-2-2-5-1-6 1L3.5 20.5 14 15c2-1 3-4 1-6z"/><path d="M15 9l3-5M15 9l5-2M8 14l1.5 1.5M10.5 11.5l1 1"/>',
+    fruit: '<path d="M12 7.5c-3-2-8-1-8 4.5 0 4 3 9 5.5 9 1 0 1.5-.5 2.5-.5s1.5.5 2.5.5C17 21 20 16 20 12c0-5.5-5-6.5-8-4.5z"/><path d="M12 7.5c0-2 1-4 3-4.5"/>',
+    bus: '<rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14M8 21v-3M16 21v-3"/><circle cx="8.5" cy="14.5" r=".8"/><circle cx="15.5" cy="14.5" r=".8"/>',
+    bag: '<path d="M5 8h14l-1 13H6z"/><path d="M9 10V6.5a3 3 0 0 1 6 0V10"/>',
+    daily: '<path d="M8 10h8v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1z"/><path d="M10 10V7h4v3M12 7V4h4M10.5 14h3"/>',
+    shirt: '<path d="M8 4L3 7l2 4 3-1v10h8V10l3 1 2-4-5-3c-.5 1.5-2 2.5-4 2.5S8.5 5.5 8 4z"/>',
+    bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
+    phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
+    house: '<path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5M10 20v-5h4v5"/>',
+    med: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/>',
+    kid: '<circle cx="12" cy="13" r="7"/><path d="M12 6c0-2 2-3 3.5-2"/><circle cx="9.5" cy="12.5" r=".7"/><circle cx="14.5" cy="12.5" r=".7"/><path d="M10 16c1.2 1 2.8 1 4 0"/>',
+    study: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5M22 9v5"/>',
+    gift: '<rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M3 9h18M12 9v11"/><path d="M12 9c-1-3-5-4-5-1.5S11 9 12 9zM12 9c1-3 5-4 5-1.5S13 9 12 9z"/>',
+    hongbao: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M5 8c3 3 11 3 14 0"/><circle cx="12" cy="11" r="1.8"/>',
+    fun: '<path d="M7 8h10a4 4 0 0 1 4 4l.5 4a2.5 2.5 0 0 1-4.5 1.5L15.5 16h-7L7 17.5A2.5 2.5 0 0 1 2.5 16L3 12a4 4 0 0 1 4-4z"/><path d="M7.5 10.5v3M6 12h3"/><circle cx="16" cy="12" r=".9"/>',
+    tile: '<rect x="6" y="3" width="12" height="18" rx="2.5"/><circle cx="12" cy="9" r="2"/><circle cx="12" cy="15" r="2"/>',
+    wine: '<path d="M8 3h8l-.5 5a3.5 3.5 0 0 1-7 0z"/><path d="M12 11.5V20M8.5 20h7"/>',
+    paw: '<path d="M12 12c-3 0-5.5 3-5.5 5.5 0 2 2 2.5 3 2 1-.4 1.6-.5 2.5-.5s1.5.1 2.5.5c1 .5 3 0 3-2C17.5 15 15 12 12 12z"/><circle cx="6" cy="10" r="1.6"/><circle cx="9.5" cy="6.5" r="1.6"/><circle cx="14.5" cy="6.5" r="1.6"/><circle cx="18" cy="10" r="1.6"/>',
+    trip: '<path d="M3 19l6-9 4 5 2.5-3L21 19z"/><circle cx="17" cy="6" r="2"/>',
+    dots: '<circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/>',
+    wallet: '<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M15 15h3"/>',
+    bike: '<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17l4-8h5l3 8M10 9l3 8M13 6h3"/>',
+    rise: '<path d="M4 20h16"/><path d="M5 15l5-5 3 3 6-6"/><path d="M15 7h4v4"/>',
+    receipt: '<path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+    back: '<path d="M9 7L4 12l5 5"/><path d="M4 12h11a5 5 0 0 1 0 10h-2"/>',
+    cal: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+    del: '<path d="M9 6h11v12H9l-6-6z"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"/>'
   };
 
   function svg(name, size, width) {

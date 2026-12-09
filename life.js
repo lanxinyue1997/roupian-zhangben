@@ -1,0 +1,367 @@
+/*
+ * life.js —— 中间的「+」：记一笔（生活账 / 经营账都在这里记），以及账本页里的「生活账本」
+ *
+ * 生活账的记录长这样：{ type: 'life', date, dir: 'out'|'in', cat, amountFen, note }
+ * 它不会算进摆摊的利润（calc.js 的 summarizeRange 会跳过它）。
+ * 经营账从这里记，和首页的快捷按钮记的是同一种记录：支出 → purchase，收入 → extra（营业额）。
+ */
+(function () {
+  'use strict';
+  var C = window.Calc, S = window.Store, A = window.App;
+  var $ = A.$, esc = A.esc, yuan = A.yuan, ic = A.ic;
+  var WEEK = '日一二三四五六';
+
+  // [编号, 名字, 图标, 颜色]   颜色：o 橙 r 红 b 蓝 p 紫 k 粉 n 棕 y 金 s 灰（不用绿色：绿色在账本里表示亏）
+  var LIFE = {
+    out: [
+      ['food', '餐饮', 'meal', 'o'], ['veg', '买菜', 'veg', 'y'], ['fruit', '水果零食', 'fruit', 'k'], ['bus', '交通', 'bus', 'b'],
+      ['shop', '购物', 'bag', 'p'], ['daily', '日用品', 'daily', 'b'], ['clothes', '衣服', 'shirt', 'k'], ['utility', '水电燃气', 'bolt', 'y'],
+      ['phone', '话费网费', 'phone', 's'], ['house', '住房', 'house', 'n'], ['med', '看病买药', 'med', 'r'], ['kid', '孩子', 'kid', 'o'],
+      ['study', '学习', 'study', 'b'], ['gift', '人情', 'gift', 'r'], ['hongbao', '发红包', 'hongbao', 'r'], ['fun', '娱乐', 'fun', 'p'],
+      ['mahjong', '麻将', 'tile', 'n'], ['wine', '烟酒', 'wine', 'p'], ['pet', '宠物', 'paw', 'n'], ['trip', '旅行', 'trip', 'b'],
+      ['other', '其他', 'dots', 's']
+    ],
+    in: [
+      ['salary', '工资', 'wallet', 'r'], ['biz', '生意', 'store', 'o'], ['parttime', '兼职', 'bike', 'b'], ['invest', '理财', 'rise', 'p'],
+      ['hongbao', '收红包', 'hongbao', 'r'], ['gift', '人情', 'gift', 'k'], ['reimburse', '报销', 'receipt', 's'], ['refund', '退款', 'back', 'b'],
+      ['second', '卖二手', 'tag', 'n'], ['mahjong', '麻将', 'tile', 'n'], ['other', '其他', 'dots', 's']
+    ]
+  };
+  var BIZ_COLOR = { meat: 'r', noodle: 'o', gas: 'y', seasoning: 'n', pack: 'b', other: 's' };
+  function bizCats(dir) {
+    if (dir === 'in') return [['am', '早市', 'sun', 'y'], ['pm', '晚市', 'moon', 'p']];
+    return A.PURCHASE_CATS.map(function (c) { return [c[0], c[1], c[2], BIZ_COLOR[c[0]] || 's']; });
+  }
+  function catsOf(book, dir) { return book === 'life' ? LIFE[dir] : bizCats(dir); }
+  function findCat(book, dir, id) {
+    var list = catsOf(book, dir);
+    return list.filter(function (c) { return c[0] === id; })[0] || list[list.length - 1];
+  }
+  function catBubble(c, size) {
+    return '<span class="cb t-' + c[3] + '">' + ic(c[2], size || 26) + '</span>';
+  }
+
+  // ---------- 日期 ----------
+  function pad(n) { return n < 10 ? '0' + n : String(n); }
+  function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function addDays(date, n) {
+    var p = date.split('-'), d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]) + n);
+    return ymd(d);
+  }
+  function dateLabel(date, withWeek) {
+    var td = A.today();
+    if (date === td) return '今天';
+    if (date === addDays(td, -1)) return '昨天';
+    if (date === addDays(td, -2)) return '前天';
+    var p = date.split('-'), d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    var s = (p[0] !== td.slice(0, 4) ? p[0] + '年' : '') + Number(p[1]) + '月' + Number(p[2]) + '日';
+    return withWeek ? s + ' 周' + WEEK.charAt(d.getDay()) : s;
+  }
+  function dayHead(date) {
+    var p = date.split('-'), d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    var rel = dateLabel(date);
+    var md = Number(p[1]) + '月' + Number(p[2]) + '日';
+    return (rel.indexOf('月') < 0 ? rel + ' · ' : '') + md + ' 周' + WEEK.charAt(d.getDay());
+  }
+
+  // =====================================================
+  //  记一笔（全屏面板）
+  // =====================================================
+  var E = null;        // 正在记的这一笔
+  var lastCat = {};    // 每个账本、每个方向上次选的分类
+
+  function open(opt) {
+    opt = opt || {};
+    E = { book: opt.book || 'life', dir: 'out', cat: null, expr: '', date: A.today(), note: '', forPid: null };
+    pickDefaultCat();
+    var box = document.createElement('div');
+    box.className = 'entry'; box.id = 'entry';
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', '记一笔');
+    document.body.appendChild(box);
+    document.body.classList.add('entry-open');
+    draw();
+  }
+  function close() {
+    var box = $('entry'); if (box) box.remove();
+    document.body.classList.remove('entry-open');
+    E = null;
+  }
+  function pickDefaultCat() {
+    var key = E.book + E.dir;
+    E.cat = lastCat[key] || catsOf(E.book, E.dir)[0][0];
+    E.forPid = defaultFor();
+  }
+  // 经营支出默认算给谁：肉和粉面算给主打商品，其他算“通用”（和首页的规则一样）
+  function defaultFor() {
+    if (E.book !== 'biz' || E.dir !== 'out') return null;
+    var st = A.settings(), mainF = C.findSku(st, st.mainSkuId);
+    return (E.cat === 'meat' || E.cat === 'noodle') && mainF ? mainF.product.id : '';
+  }
+
+  function draw() {
+    var box = $('entry'); if (!box) return;
+    var cats = catsOf(E.book, E.dir), st = A.settings();
+    var html =
+      '<div class="en-head">' +
+        '<button class="en-close" id="enClose" aria-label="关闭">' + ic('x', 22) + '</button>' +
+        '<div class="en-book" role="tablist" aria-label="记到哪个账本">' +
+          '<button data-book="life" role="tab" aria-selected="' + (E.book === 'life') + '"' + (E.book === 'life' ? ' class="on"' : '') + '>生活账本</button>' +
+          '<button data-book="biz" role="tab" aria-selected="' + (E.book === 'biz') + '"' + (E.book === 'biz' ? ' class="on"' : '') + '>经营账本</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="en-dir" role="tablist" aria-label="支出还是收入">' +
+        '<button data-dir="out" role="tab" aria-selected="' + (E.dir === 'out') + '"' + (E.dir === 'out' ? ' class="on"' : '') + '>' + (E.book === 'biz' ? '进货花钱' : '支出') + '</button>' +
+        '<button data-dir="in" role="tab" aria-selected="' + (E.dir === 'in') + '"' + (E.dir === 'in' ? ' class="on"' : '') + '>' + (E.book === 'biz' ? '营业额' : '收入') + '</button>' +
+      '</div>' +
+      '<div class="en-cats' + (cats.length <= 6 ? ' few' : '') + '" id="enCats">' + cats.map(function (c) {
+        return '<button class="en-cat' + (c[0] === E.cat ? ' on' : '') + '" data-cat="' + c[0] + '" aria-pressed="' + (c[0] === E.cat) + '">' +
+          catBubble(c) + '<span>' + esc(c[1]) + '</span></button>';
+      }).join('') + '</div>' +
+      '<div class="en-pad">' +
+        '<div class="en-amt">' +
+          '<span class="en-cn" id="enCn"></span>' +
+          '<span class="en-num ' + (E.dir === 'in' ? 'in' : 'out') + '"><b id="enAmt"></b><small id="enEq"></small></span>' +
+        '</div>' +
+        '<div class="en-meta">' +
+          '<button class="en-date" id="enDate">' + ic('cal', 18) + '<span id="enDateT"></span></button>' +
+          '<input id="enNote" type="text" autocomplete="off" aria-label="备注" maxlength="40">' +
+        '</div>' +
+        (E.book === 'biz' && E.dir === 'out' ?
+          '<div class="en-for" id="enFor"><span>算给' + A.tip('选了商品，这笔钱只算进它的成本；「通用」按营业额比例分给所有商品；「一次性」是摊车、广告这类，不算进当天利润和单份成本，只算进总账和回本。') + '</span>' +
+            '<button data-for="">通用</button>' +
+            st.products.map(function (p) { return '<button data-for="' + esc(p.id) + '">' + esc(p.name) + '</button>'; }).join('') +
+            '<button data-for="__once" class="once">一次性</button></div>' : '') +
+        '<div class="keys" id="enKeys">' +
+          ['1', '2', '3', 'del', '4', '5', '6', '+', '7', '8', '9', '-', 'again', '0', '.', 'ok'].map(function (k) {
+            if (k === 'del') return '<button data-k="del" aria-label="删掉一位">' + ic('del', 26) + '</button>';
+            if (k === 'again') return '<button data-k="again" class="k-again">再记</button>';
+            if (k === 'ok') return '<button data-k="ok" class="k-ok">完成</button>';
+            if (k === '-') return '<button data-k="-" aria-label="减">−</button>';
+            if (k === '+') return '<button data-k="+" aria-label="加">+</button>';
+            return '<button data-k="' + k + '">' + k + '</button>';
+          }).join('') +
+        '</div>' +
+      '</div>';
+    box.innerHTML = html;
+    var note = $('enNote');
+    note.value = E.note;
+    note.oninput = function () { E.note = note.value; };
+    refreshPad();
+    var on = box.querySelector('.en-cat.on');
+    if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+  }
+
+  function refreshPad() {
+    var c = findCat(E.book, E.dir, E.cat);
+    $('enCn').innerHTML = catBubble(c, 20) + '<span>' + esc(E.book === 'biz' && E.dir === 'in' ? c[1] + '营业额' : c[1]) + '</span>';
+    var shown = (E.expr || '0').replace(/-/g, '−');
+    $('enAmt').textContent = '¥' + shown;
+    var hasOp = /[+\-]/.test(E.expr.slice(1));
+    var v = C.evalAmount(E.expr);
+    $('enEq').textContent = hasOp && !isNaN(v) ? '= ' + yuan(v) : '';
+    $('enDateT').textContent = dateLabel(E.date);
+    var isOther = E.cat === 'other';
+    $('enNote').placeholder = E.book === 'biz' && E.dir === 'out' && isOther ? '买了什么（要写）' : '备注（可不填）';
+    var fr = $('enFor');
+    if (fr) fr.querySelectorAll('[data-for]').forEach(function (b) {
+      var on = b.dataset.for === E.forPid;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+    });
+  }
+
+  // 键盘：一个数最多 8 位整数、2 位小数；可以 12+5−3 这样加减
+  function press(k) {
+    var e = E.expr, cur = e.split(/[+\-]/).pop();
+    if (/^\d$/.test(k)) {
+      if (/\.\d\d$/.test(cur)) return;
+      if (cur.replace('.', '').length >= 10 || (cur.indexOf('.') < 0 && cur.length >= 8)) return;
+      if (cur === '0') e = e.slice(0, -1);
+      e += k;
+    } else if (k === '.') {
+      if (cur.indexOf('.') >= 0) return;
+      e += cur === '' ? '0.' : '.';
+    } else if (k === '+' || k === '-') {
+      if (e === '') return;
+      if (/[+\-]$/.test(e)) e = e.slice(0, -1);
+      else if (/\.$/.test(e)) e = e.slice(0, -1);
+      e += k;
+    } else if (k === 'del') {
+      e = e.slice(0, -1);
+    }
+    E.expr = e;
+    refreshPad();
+  }
+
+  function save(again) {
+    var fen = C.evalAmount(E.expr);
+    if (isNaN(fen) || fen <= 0) { A.toast(E.expr ? '算出来要大于 0 才能记' : '先按数字填金额'); return; }
+    var note = E.note.trim();
+    var c = findCat(E.book, E.dir, E.cat);
+    var name = c[1], tail = E.date === A.today() ? '' : '（记到 ' + dateLabel(E.date) + '）';
+    if (E.book === 'life') {
+      S.add({ type: 'life', date: E.date, dir: E.dir, cat: c[0], amountFen: fen, note: note });
+    } else if (E.dir === 'out') {
+      if (c[0] === 'other' && !note) { A.toast('请在备注里写一下买了什么'); $('enNote').focus(); return; }
+      var st = A.settings(), once = E.forPid === '__once';
+      var pr = st.products.filter(function (p) { return p.id === E.forPid; })[0];
+      S.add({ type: 'purchase', date: E.date, category: c[0], amountFen: fen, note: note,
+              productId: pr ? pr.id : '', productName: pr ? pr.name : '', oneTime: once });
+      if (once) tail += '（一次性）';
+    } else {
+      S.add({ type: 'extra', date: E.date, session: c[0], amountFen: fen, note: note });
+      name += '营业额';
+    }
+    lastCat[E.book + E.dir] = c[0];
+    A.toast('已记：' + name + (note ? '·' + note : '') + ' ' + (E.dir === 'in' ? '+' : '') + yuan(fen) + tail);
+    if (window.navigator.vibrate) navigator.vibrate(25);
+    A.refresh();
+    if (again) { E.expr = ''; E.note = ''; $('enNote').value = ''; refreshPad(); }
+    else close();
+  }
+
+  document.addEventListener('click', function (e) {
+    var box = $('entry'); if (!box || !box.contains(e.target) || !E) return;
+    var b;
+    if (e.target.closest('#enClose')) { close(); return; }
+    if ((b = e.target.closest('[data-book]'))) {
+      if (b.dataset.book === E.book) return;
+      E.book = b.dataset.book; E.dir = 'out'; pickDefaultCat(); draw(); return;
+    }
+    if ((b = e.target.closest('[data-dir]'))) {
+      if (b.dataset.dir === E.dir) return;
+      E.dir = b.dataset.dir; pickDefaultCat(); draw(); return;
+    }
+    if ((b = e.target.closest('[data-cat]'))) {
+      E.cat = b.dataset.cat; E.forPid = defaultFor();
+      box.querySelectorAll('.en-cat').forEach(function (x) {
+        var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on);
+      });
+      refreshPad(); return;
+    }
+    if ((b = e.target.closest('[data-for]'))) { E.forPid = b.dataset.for; refreshPad(); return; }
+    if (e.target.closest('#enDate')) { openDatePicker(); return; }
+    if ((b = e.target.closest('[data-k]'))) {
+      var k = b.dataset.k;
+      if (k === 'ok') save(false);
+      else if (k === 'again') save(true);
+      else press(k);
+    }
+  });
+
+  // ---------- 选日期（今天以后的日子不能选） ----------
+  var pickMonth = null;
+  function openDatePicker() {
+    pickMonth = E.date.slice(0, 7);
+    drawPicker();
+  }
+  function drawPicker() {
+    var td = A.today(), ym = pickMonth, cells = C.monthCells(ym);
+    var quick = [[td, '今天'], [addDays(td, -1), '昨天'], [addDays(td, -2), '前天']];
+    var html = '<h3>记到哪一天</h3>' +
+      '<div class="chips dp-quick">' + quick.map(function (q) {
+        return '<button data-pick="' + q[0] + '"' + (E.date === q[0] ? ' class="on"' : '') + '>' + q[1] + '</button>';
+      }).join('') + '</div>' +
+      '<div class="cal-nav dp-nav"><button data-pm="-1" aria-label="上个月">' + ic('down', 20) + '</button>' +
+      '<b>' + ym.slice(0, 4) + '年' + Number(ym.slice(5)) + '月</b>' +
+      '<button data-pm="1"' + (ym >= td.slice(0, 7) ? ' disabled' : '') + ' aria-label="下个月">' + ic('down', 20) + '</button></div>' +
+      '<div class="cal-grid dp-grid">' + WEEK.split('').map(function (w) { return '<div class="cal-wd">' + w + '</div>'; }).join('');
+    for (var i = 0; i < cells.blanks; i++) html += '<div></div>';
+    cells.dates.forEach(function (d) {
+      var n = Number(d.slice(8));
+      html += '<button class="dp-d' + (d === E.date ? ' on' : '') + (d === td ? ' today' : '') + '" data-pick="' + d + '"' +
+        (d > td ? ' disabled' : '') + ' aria-label="' + dateLabel(d, true) + '">' + (d === td ? '今' : n) + '</button>';
+    });
+    html += '</div>';
+    A.openSheet(html);
+    var sh = $('sheet');
+    sh.onclick = function (e) {
+      var b = e.target.closest('[data-pick]');
+      if (b && !b.disabled) { E.date = b.dataset.pick; A.closeSheet(); sh.onclick = null; refreshPad(); return; }
+      var m = e.target.closest('[data-pm]');
+      if (m && !m.disabled) { pickMonth = C.shiftMonth(pickMonth, Number(m.dataset.pm)); drawPicker(); }
+    };
+  }
+
+  // =====================================================
+  //  账本页里的「生活账本」
+  // =====================================================
+  var L = { month: null };
+  function firstLifeMonth() {
+    var first = null;
+    S.get().records.forEach(function (r) { if (!r.deleted && r.type === 'life' && (!first || r.date < first)) first = r.date; });
+    return first ? first.slice(0, 7) : A.today().slice(0, 7);
+  }
+
+  function renderLedger(el, prefix) {
+    var td = A.today();
+    if (!L.month) L.month = td.slice(0, 7);
+    var ym = L.month, cells = C.monthCells(ym), mnum = Number(ym.slice(5));
+    var R = C.summarizeLife(S.get().records, cells.from, cells.to);
+    var canPrev = ym > firstLifeMonth(), canNext = ym < td.slice(0, 7);
+    var html = prefix || '';
+
+    html += '<div class="cal-nav life-nav"><button data-lm="-1"' + (canPrev ? '' : ' disabled') + ' aria-label="上个月">' + ic('down', 20) + '</button>' +
+      '<b>' + ym.slice(0, 4) + '年' + mnum + '月</b>' +
+      '<button data-lm="1"' + (canNext ? '' : ' disabled') + ' aria-label="下个月">' + ic('down', 20) + '</button></div>';
+
+    html += '<div class="hero-card">' +
+      '<div class="hero-lbl">' + mnum + '月支出</div>' +
+      '<div class="hero-num"><small>¥</small>' + C.fmt(R.outFen) + '</div>' +
+      '<div class="hero-sub">生活开销，不算摆摊进货</div></div>' +
+      '<div class="card"><div class="kv">' +
+      '<div class="kv-i"><span>收入</span><b>' + yuan(R.inFen) + '</b></div>' +
+      '<div class="kv-i"><span>结余' + A.tip('结余 = 收入 − 支出。红色是有剩，绿色是花超了。摆摊赚的钱在「经营账本」里看。') + '</span><b class="' + (R.balanceFen >= 0 ? 'up' : 'down') + '">' + yuan(R.balanceFen) + '</b></div>' +
+      '</div></div>';
+
+    if (!R.days.length) {
+      html += '<div class="card empty">' + A.mascot(88) + '<p>这个月还没记生活账。<br>点下面中间的「+」记一笔。</p></div>';
+      el.innerHTML = html;
+      return;
+    }
+
+    if (R.byCat.out.length) html += rankCard('钱花在哪了', 'out', R.byCat.out, R.outFen);
+    if (R.byCat.in.length) html += rankCard('钱从哪来', 'in', R.byCat.in, R.inFen);
+
+    R.days.forEach(function (d) {
+      html += '<div class="card life-day"><div class="ld-head"><span>' + dayHead(d.date) + '</span><span class="ld-sum">' +
+        (d.inFen ? '<em class="up">收 ' + yuan(d.inFen) + '</em>' : '') + (d.outFen ? '<em>支 ' + yuan(d.outFen) + '</em>' : '') + '</span></div>' +
+        d.items.map(function (r) {
+          var c = findCat('life', r.dir === 'in' ? 'in' : 'out', r.cat);
+          return '<div class="list-item">' + catBubble(c, 20) +
+            '<div class="li-main"><span class="li-t">' + esc(c[1]) + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span></div>' +
+            '<span class="amt' + (r.dir === 'in' ? ' up' : '') + '">' + (r.dir === 'in' ? '+' : '-') + C.fmt(r.amountFen) + '</span>' +
+            '<button class="x" data-ldel="' + r.id + '" aria-label="删除">' + ic('x', 18) + '</button></div>';
+        }).join('') + '</div>';
+    });
+    el.innerHTML = html;
+  }
+
+  function rankCard(title, dir, list, total) {
+    var max = list[0][1] || 1;
+    return '<div class="card"><div class="card-title">' + title + '</div>' + list.map(function (x) {
+      var c = findCat('life', dir, x[0]), pct = total ? Math.round(x[1] * 100 / total) : 0;
+      return '<div class="rank-row">' + catBubble(c, 18) +
+        '<span class="rk-n">' + esc(c[1]) + '</span>' +
+        '<span class="rk-bar"><i class="t-' + c[3] + '" style="width:' + Math.max(4, Math.round(x[1] * 100 / max)) + '%"></i></span>' +
+        '<span class="rk-v">' + yuan(x[1]) + '<small>' + pct + '%</small></span></div>';
+    }).join('') + '</div>';
+  }
+
+  document.getElementById('page-ledger').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-lm]');
+    if (b && !b.disabled) { L.month = C.shiftMonth(L.month, Number(b.dataset.lm)); window.Ledger.render(); return; }
+    var x = e.target.closest('[data-ldel]');
+    if (x) {
+      var id = x.dataset.ldel;
+      var r = S.get().records.filter(function (q) { return q.id === id; })[0];
+      if (!r) return;
+      var c = findCat('life', r.dir === 'in' ? 'in' : 'out', r.cat);
+      var text = c[1] + (r.note ? '·' + r.note : '') + ' ' + yuan(r.amountFen);
+      S.remove(id);
+      window.Ledger.render();
+      A.toast('已删除 ' + text, 5000, { label: '撤销', fn: function () { S.restore(id); window.Ledger.render(); A.toast('已找回 ' + text); } });
+    }
+  });
+
+  window.Life = { open: open, close: close, renderLedger: renderLedger, LIFE: LIFE };
+})();

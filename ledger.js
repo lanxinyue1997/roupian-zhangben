@@ -11,7 +11,7 @@
   var RANGES = [['week', '本周'], ['month', '本月'], ['lastMonth', '上月'], ['all', '全部']];
   var WEEK = '日一二三四五六';
   var COLOR_UP = '#c8302a', COLOR_DOWN = '#2f8f4e';   // 红赚绿亏（国内习惯）；正负也靠柱子朝上/朝下、数字的 +/- 区分
-  var state = { range: 'week', view: 'cal', month: null };
+  var state = { range: 'week', view: 'cal', month: null, book: 'biz' };
 
   function dateLabel(date) {
     var p = date.split('-');
@@ -36,12 +36,16 @@
     var rg = C.rangeOf(state.range, td);
     var R = C.summarizeRange(recs, st, rg.from, rg.to, ci.bySku);
     var any = recs.some(function (r) { return !r.deleted && (r.type === 'sale' || r.type === 'extra' || r.type === 'stock' || r.type === 'purchase'); });
-    var html = '';
+    var html = '<div class="mini-seg book-seg" role="tablist" aria-label="看哪个账本">' +
+      [['biz', '经营账本'], ['life', '生活账本']].map(function (b) {
+        return '<button data-book="' + b[0] + '" role="tab" aria-selected="' + (state.book === b[0]) + '"' + (state.book === b[0] ? ' class="on"' : '') + '>' + b[1] + '</button>';
+      }).join('') + '</div>';
 
     if (A.needBackup()) {
       html += '<button class="hint warn backup-nag" id="goBackup">' + ic('save', 20) +
         '<span>' + (A.daysSinceBackup() === null ? '账本还没备份过' : '已经 ' + A.daysSinceBackup() + ' 天没备份了') + '，点这里存一份</span></button>';
     }
+    if (state.book === 'life') { window.Life.renderLedger($('page-ledger'), html); return; }
 
     if (!any) {
       html += '<div class="card empty">' + A.mascot(88) + '<p>还没有记账。<br>去「今日」卖一碗点一下，这里就有了。</p></div>';
@@ -93,7 +97,7 @@
   // ---------- 日历 / 柱状图（按月看） ----------
   function firstMonth() {
     var first = null;
-    S.get().records.forEach(function (r) { if (!r.deleted && r.date && (!first || r.date < first)) first = r.date; });
+    S.get().records.forEach(function (r) { if (!r.deleted && r.date && r.type !== 'life' && (!first || r.date < first)) first = r.date; });
     return first ? first.slice(0, 7) : A.today().slice(0, 7);
   }
 
@@ -302,6 +306,8 @@
 
   // ---------- 点击 ----------
   document.getElementById('page-ledger').addEventListener('click', function (e) {
+    var bk = e.target.closest('[data-book]');
+    if (bk) { if (bk.dataset.book !== state.book) { state.book = bk.dataset.book; render(); window.scrollTo(0, 0); } return; }
     var r = e.target.closest('[data-r]');
     if (r) { state.range = r.dataset.r; render(); return; }
     var v = e.target.closest('[data-view]');
@@ -313,5 +319,5 @@
     if (e.target.closest('#goBackup')) A.show('shop');
   });
 
-  window.Ledger = { render: render, openDay: openDay };
+  window.Ledger = { render: render, openDay: openDay, book: function () { return state.book; } };
 })();
