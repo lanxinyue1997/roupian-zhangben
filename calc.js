@@ -370,6 +370,7 @@
     }
     if (kind === 'month') return { from: fmtD(new Date(y, m - 1, 1)), to: today };
     if (kind === 'lastMonth') return { from: fmtD(new Date(y, m - 2, 1)), to: fmtD(new Date(y, m - 1, 0)) };
+    if (/^\d{4}$/.test(kind)) return { from: kind + '-01-01', to: kind === String(y) ? today : kind + '-12-31' };   // 某一年
     return { from: '0000-00-00', to: today };
   }
 
@@ -512,6 +513,49 @@
     return res;
   }
 
+  /**
+   * 生活账一整年：总数、每个月、分类、月均。
+   * 月均按“这一年第一次记账的月份 → 年底（今年就到这个月）”的月数来除，刚开始记账的年份不会被拉低。
+   */
+  function summarizeLifeYear(records, year, today) {
+    var y = String(year);
+    var all = summarizeLife(records, y + '-01-01', y + '-12-31');
+    var months = [];
+    for (var m = 1; m <= 12; m++) months.push({ outFen: 0, inFen: 0 });
+    var firstM = 13;
+    all.days.forEach(function (d) {
+      var mi = Number(d.date.slice(5, 7));
+      months[mi - 1].outFen += d.outFen; months[mi - 1].inFen += d.inFen;
+      if (mi < firstM) firstM = mi;
+    });
+    var lastM = today && today.slice(0, 4) === y ? Number(today.slice(5, 7)) : 12;
+    var count = firstM > 12 ? 0 : Math.max(1, lastM - firstM + 1);
+    function avg(f) { return count ? Math.round(f / count) : 0; }
+    return { outFen: all.outFen, inFen: all.inFen, balanceFen: all.balanceFen, byCat: all.byCat,
+             months: months, monthsCounted: count,
+             avgOutFen: avg(all.outFen), avgInFen: avg(all.inFen), avgBalanceFen: avg(all.balanceFen) };
+  }
+
+  /**
+   * 借钱还钱（全部日子加起来）：
+   *   借款 borrow（别人借给我，收入）、还款 repay（我还别人，支出）
+   *   借出 lend（我借给别人，支出）、收回借款 collect（别人还我，收入）
+   * 还欠别人 = 借款 − 还款，别人还欠我 = 借出 − 收回；只按记过的算，不会小于 0。
+   */
+  function loanSummary(records) {
+    var t = { borrow: 0, repay: 0, lend: 0, collect: 0 }, any = false;
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (r.deleted || r.type !== 'life') continue;
+      var k = r.dir === 'in' ? (r.cat === 'borrow' ? 'borrow' : r.cat === 'collect' ? 'collect' : null)
+                             : (r.cat === 'repay' ? 'repay' : r.cat === 'lend' ? 'lend' : null);
+      if (!k) continue;
+      t[k] += r.amountFen || 0; any = true;
+    }
+    return { any: any, borrowFen: t.borrow, repayFen: t.repay, lendFen: t.lend, collectFen: t.collect,
+             oweFen: Math.max(0, t.borrow - t.repay), owedFen: Math.max(0, t.lend - t.collect) };
+  }
+
   var Calc = {
     toFen: toFen, fmt: fmt, ceilDiv: ceilDiv,
     skuCostFen: skuCostFen, breakEvenBowls: breakEvenBowls, profitFor: profitFor,
@@ -519,7 +563,7 @@
     findSku: findSku, skuLabel: skuLabel, measuredCosts: measuredCosts, dateMinus: dateMinus,
     rangeOf: rangeOf, summarizeRange: summarizeRange, payback: payback,
     shiftMonth: shiftMonth, monthCells: monthCells,
-    evalAmount: evalAmount, summarizeLife: summarizeLife
+    evalAmount: evalAmount, summarizeLife: summarizeLife, summarizeLifeYear: summarizeLifeYear, loanSummary: loanSummary
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Calc; // 给测试用

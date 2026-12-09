@@ -8,10 +8,10 @@
   var C = window.Calc, S = window.Store, A = window.App;
   var $ = A.$, esc = A.esc, yuan = A.yuan, ic = A.ic, tip = A.tip;
 
-  var RANGES = [['week', '本周'], ['month', '本月'], ['lastMonth', '上月'], ['all', '全部']];
+  var RANGES = [['week', '本周'], ['month', '本月'], ['lastMonth', '上月'], ['year', '全年'], ['all', '全部']];
   var WEEK = '日一二三四五六';
   var COLOR_UP = '#c8302a', COLOR_DOWN = '#2f8f4e';   // 红赚绿亏（国内习惯）；正负也靠柱子朝上/朝下、数字的 +/- 区分
-  var state = { range: 'week', view: 'cal', month: null, book: 'biz' };
+  var state = { range: 'week', view: 'cal', month: null, book: 'biz', year: null, ysel: null };
 
   function dateLabel(date) {
     var p = date.split('-');
@@ -33,7 +33,8 @@
     var st = A.settings(), ci = A.costInfo(), td = A.today();
     var recs = S.get().records;
     if (!state.month) state.month = td.slice(0, 7);
-    var rg = C.rangeOf(state.range, td);
+    if (!state.year) state.year = td.slice(0, 4);
+    var rg = C.rangeOf(state.range === 'year' ? state.year : state.range, td);
     var R = C.summarizeRange(recs, st, rg.from, rg.to, ci.bySku);
     var any = recs.some(function (r) { return !r.deleted && (r.type === 'sale' || r.type === 'extra' || r.type === 'stock' || r.type === 'purchase'); });
     var html = '<div class="mini-seg book-seg" role="tablist" aria-label="看哪个账本">' +
@@ -57,19 +58,24 @@
     html += '<div class="seg4" id="rangeSeg">' + RANGES.map(function (r) {
       return '<button data-r="' + r[0] + '"' + (state.range === r[0] ? ' class="on"' : '') + '>' + r[1] + '</button>';
     }).join('') + '</div>';
+    if (state.range === 'year') {
+      var fy = firstMonth().slice(0, 4);
+      html += '<div class="cal-nav life-nav"><button data-by="-1"' + (state.year > fy ? '' : ' disabled') + ' aria-label="上一年">' + ic('down', 20) + '</button>' +
+        '<b>' + state.year + '年</b><button data-by="1"' + (state.year < td.slice(0, 4) ? '' : ' disabled') + ' aria-label="下一年">' + ic('down', 20) + '</button></div>';
+    }
     html += summaryCard(R, rg);
-    html += '<div class="card" id="calCard"></div>';
+    html += state.range === 'year' ? yearCard(st, ci, td) : '<div class="card" id="calCard"></div>';
     if (R.days.length) html += sessionCard(R);
     html += paybackCard(st, ci, td);
 
     $('page-ledger').innerHTML = html;
-    renderCalCard(st, ci, td);
+    if (state.range !== 'year') renderCalCard(st, ci, td);
   }
 
   // ---------- 总账 ----------
   function summaryCard(R, rg) {
     var t = R.totals;
-    var rname = RANGES.filter(function (r) { return r[0] === state.range; })[0][1];
+    var rname = state.range === 'year' ? state.year + '年' : RANGES.filter(function (r) { return r[0] === state.range; })[0][1];
     var span = state.range === 'all' ? '从开张到今天' : dateLabel(rg.from).replace(/ 周./, '') + ' — ' + dateLabel(rg.to).replace(/ 周./, '');
     var loss = t.netProfitFen < 0;
     var rule = '净赚 = 营业收入 − 日常支出 − 一次性支出。经营利润 = 营业收入 − 日常支出，不算摊车、广告这类一次性支出。';
@@ -92,6 +98,21 @@
   }
   function kv(k, v, extra) {
     return '<div><span>' + k + (extra || '') + '</span><b>' + v + '</b></div>';
+  }
+
+  // ---------- 全年：12 个月的经营利润 ----------
+  function yearCard(st, ci, td) {
+    var y = state.year, recs = S.get().records, vals = [];
+    for (var m = 1; m <= 12; m++) {
+      var ym = y + '-' + (m < 10 ? '0' : '') + m, cells = C.monthCells(ym);
+      vals.push(C.summarizeRange(recs, st, cells.from, cells.to, ci.bySku).totals.realProfitFen);
+    }
+    var sel = state.ysel == null ? (y === td.slice(0, 4) ? Number(td.slice(5, 7)) - 1 : 11) : state.ysel;
+    return '<div class="card"><div class="card-title">每月经营利润' +
+      tip('每个月“营业额 − 买东西花的钱”加起来，不含一次性支出。红色是赚，绿色是亏。点柱子看那个月是多少。') + '</div>' +
+      window.Life.monthBars(vals, { sel: sel, kind: 'profit', attr: 'data-bbm' }) +
+      '<div class="bm-cap"><span>' + (sel + 1) + '月 <b class="' + signCls(vals[sel]) + '">' + signed(vals[sel]) + '</b></span>' +
+      '<button class="link-btn" data-bgo="' + y + '-' + (sel < 9 ? '0' : '') + (sel + 1) + '">看这个月的日历 ›</button></div></div>';
   }
 
   // ---------- 日历 / 柱状图（按月看） ----------
@@ -308,15 +329,26 @@
   document.getElementById('page-ledger').addEventListener('click', function (e) {
     var bk = e.target.closest('[data-book]');
     if (bk) { if (bk.dataset.book !== state.book) { state.book = bk.dataset.book; render(); window.scrollTo(0, 0); } return; }
+    if (e.target.closest('#goBackup')) { A.show('shop'); return; }
+    if (state.book !== 'biz') return;
     var r = e.target.closest('[data-r]');
-    if (r) { state.range = r.dataset.r; render(); return; }
+    if (r) { state.range = r.dataset.r; state.ysel = null; render(); return; }
+    var by = e.target.closest('[data-by]');
+    if (by && !by.disabled) { state.year = String(Number(state.year) + Number(by.dataset.by)); state.ysel = null; render(); return; }
+    var bm = e.target.closest('[data-bbm]');
+    if (bm) { state.ysel = Number(bm.getAttribute('data-bbm')); render(); return; }
+    var bg = e.target.closest('[data-bgo]');
+    if (bg) {
+      state.range = 'month'; state.month = bg.dataset.bgo; state.view = 'cal'; render();
+      var cc = $('calCard'); if (cc) cc.scrollIntoView({ block: 'start' });
+      return;
+    }
     var v = e.target.closest('[data-view]');
     if (v) { state.view = v.dataset.view; render(); return; }
     var m = e.target.closest('[data-mon]');
     if (m && !m.disabled) { state.month = C.shiftMonth(state.month, Number(m.dataset.mon)); render(); return; }
     var dy = e.target.closest('[data-day]');
     if (dy) { openDay(dy.dataset.day); return; }
-    if (e.target.closest('#goBackup')) A.show('shop');
   });
 
   window.Ledger = { render: render, openDay: openDay, book: function () { return state.book; } };

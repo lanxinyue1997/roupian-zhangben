@@ -434,7 +434,7 @@ input[type=range] { width: 100%; height: 44px; accent-color: var(--red); backgro
 /* ---------- 账本页 ---------- */
 .backup-nag { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: none; margin: 0 0 12px; font-size: 15px; }
 .seg4 {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px; margin-bottom: 12px;
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 4px; margin-bottom: 12px;
   background: var(--card); border: 1px solid var(--line); border-radius: 999px;
 }
 .seg4 button { height: 42px; border-radius: 999px; border: none; background: none; font-size: 16px; color: var(--muted); }
@@ -702,3 +702,17 @@ body.entry-open { overflow: hidden; }
   .keys { gap: 6px; }
   .keys button { height: 44px; min-height: 0; font-size: 22px; }
 }
+
+/* ---------- 按年统计 ---------- */
+.life-top { margin-bottom: 12px; }
+.mini-seg.three { grid-template-columns: 1fr 1fr 1fr; }
+.mini-seg.three button { padding: 0 10px; }
+.mbars { display: block; width: 100%; height: auto; margin-top: 4px; }
+.mbars .bm-hit { cursor: pointer; }
+.bm-cap { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 15px; color: var(--muted); }
+.bm-cap b { font-size: 19px; margin-left: 4px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.bm-cap b.up { color: var(--red); } .bm-cap b.down { color: var(--green); }
+.bm-cap .link-btn { flex: none; font-size: 15px; }
+.loan-sub { margin-top: 10px; font-size: 14px; color: var(--muted); line-height: 1.7; font-variant-numeric: tabular-nums; }
+.cal-nav button[data-by="-1"] .ic, .cal-nav button[data-ly="-1"] .ic { transform: rotate(90deg); }
+.cal-nav button[data-by="1"] .ic, .cal-nav button[data-ly="1"] .ic { transform: rotate(-90deg); }

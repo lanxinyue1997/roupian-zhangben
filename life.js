@@ -19,12 +19,13 @@
       ['phone', '话费网费', 'phone', 's'], ['house', '住房', 'house', 'n'], ['med', '看病买药', 'med', 'r'], ['kid', '孩子', 'kid', 'o'],
       ['study', '学习', 'study', 'b'], ['gift', '人情', 'gift', 'r'], ['hongbao', '发红包', 'hongbao', 'r'], ['fun', '娱乐', 'fun', 'p'],
       ['mahjong', '麻将', 'tile', 'n'], ['wine', '烟酒', 'wine', 'p'], ['pet', '宠物', 'paw', 'n'], ['trip', '旅行', 'trip', 'b'],
-      ['other', '其他', 'dots', 's']
+      ['repay', '还款', 'coinOut', 'p'], ['lend', '借出', 'iouOut', 'b'], ['other', '其他', 'dots', 's']
     ],
     in: [
       ['salary', '工资', 'wallet', 'r'], ['biz', '生意', 'store', 'o'], ['parttime', '兼职', 'bike', 'b'], ['invest', '理财', 'rise', 'p'],
       ['hongbao', '收红包', 'hongbao', 'r'], ['gift', '人情', 'gift', 'k'], ['reimburse', '报销', 'receipt', 's'], ['refund', '退款', 'back', 'b'],
-      ['second', '卖二手', 'tag', 'n'], ['mahjong', '麻将', 'tile', 'n'], ['other', '其他', 'dots', 's']
+      ['second', '卖二手', 'tag', 'n'], ['mahjong', '麻将', 'tile', 'n'],
+      ['borrow', '借款', 'coinIn', 'p'], ['collect', '收回借款', 'iouIn', 'b'], ['other', '其他', 'dots', 's']
     ]
   };
   var BIZ_COLOR = { meat: 'r', noodle: 'o', gas: 'y', seasoning: 'n', pack: 'b', other: 's' };
@@ -283,45 +284,57 @@
   }
 
   // =====================================================
-  //  账本页里的「生活账本」
+  //  账本页里的「生活账本」：按月 / 按年
   // =====================================================
-  var L = { month: null };
-  function firstLifeMonth() {
+  var L = { mode: 'month', month: null, year: null, tKind: 'out', rKind: 'out', sel: null };
+  function firstLife() {
     var first = null;
     S.get().records.forEach(function (r) { if (!r.deleted && r.type === 'life' && (!first || r.date < first)) first = r.date; });
-    return first ? first.slice(0, 7) : A.today().slice(0, 7);
+    return first || A.today();
   }
+  function seg(attr, cur, items) {
+    return '<div class="mini-seg' + (items.length > 2 ? ' three' : '') + '">' + items.map(function (x) {
+      return '<button ' + attr + '="' + x[0] + '"' + (cur === x[0] ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + x[1] + '</button>';
+    }).join('') + '</div>';
+  }
+  function navBtns(attr, label, canPrev, canNext) {
+    return '<div class="cal-nav"><button ' + attr + '="-1"' + (canPrev ? '' : ' disabled') + ' aria-label="往前">' + ic('down', 20) + '</button>' +
+      '<b>' + label + '</b><button ' + attr + '="1"' + (canNext ? '' : ' disabled') + ' aria-label="往后">' + ic('down', 20) + '</button></div>';
+  }
+  var BAL_TIP = '结余 = 收入 − 支出（借款、还款也算在里面）。红色是有剩，绿色是花超了。摆摊赚的钱在「经营账本」里看。';
 
   function renderLedger(el, prefix) {
     var td = A.today();
     if (!L.month) L.month = td.slice(0, 7);
+    if (!L.year) L.year = td.slice(0, 4);
+    var first = firstLife(), html = prefix || '';
+    var top;
+    if (L.mode === 'month') {
+      top = navBtns('data-lm', L.month.slice(0, 4) + '年' + Number(L.month.slice(5)) + '月', L.month > first.slice(0, 7), L.month < td.slice(0, 7));
+    } else {
+      top = navBtns('data-ly', L.year + '年', L.year > first.slice(0, 4), L.year < td.slice(0, 4));
+    }
+    html += '<div class="cal-top life-top">' + seg('data-lmode', L.mode, [['month', '按月'], ['year', '按年']]) + top + '</div>';
+    html += L.mode === 'month' ? monthView(td) : yearView(td);
+    el.innerHTML = html;
+  }
+
+  function monthView(td) {
     var ym = L.month, cells = C.monthCells(ym), mnum = Number(ym.slice(5));
     var R = C.summarizeLife(S.get().records, cells.from, cells.to);
-    var canPrev = ym > firstLifeMonth(), canNext = ym < td.slice(0, 7);
-    var html = prefix || '';
-
-    html += '<div class="cal-nav life-nav"><button data-lm="-1"' + (canPrev ? '' : ' disabled') + ' aria-label="上个月">' + ic('down', 20) + '</button>' +
-      '<b>' + ym.slice(0, 4) + '年' + mnum + '月</b>' +
-      '<button data-lm="1"' + (canNext ? '' : ' disabled') + ' aria-label="下个月">' + ic('down', 20) + '</button></div>';
-
-    html += '<div class="hero-card">' +
+    var html = '<div class="hero-card">' +
       '<div class="hero-lbl">' + mnum + '月支出</div>' +
       '<div class="hero-num"><small>¥</small>' + C.fmt(R.outFen) + '</div>' +
       '<div class="hero-sub">生活开销，不算摆摊进货</div></div>' +
       '<div class="card"><div class="kv">' +
-      '<div class="kv-i"><span>收入</span><b>' + yuan(R.inFen) + '</b></div>' +
-      '<div class="kv-i"><span>结余' + A.tip('结余 = 收入 − 支出。红色是有剩，绿色是花超了。摆摊赚的钱在「经营账本」里看。') + '</span><b class="' + (R.balanceFen >= 0 ? 'up' : 'down') + '">' + yuan(R.balanceFen) + '</b></div>' +
+      '<div><span>收入</span><b>' + yuan(R.inFen) + '</b></div>' +
+      '<div><span>结余' + A.tip(BAL_TIP) + '</span><b class="' + (R.balanceFen >= 0 ? 'up' : 'down') + '">' + yuan(R.balanceFen) + '</b></div>' +
       '</div></div>';
-
     if (!R.days.length) {
-      html += '<div class="card empty">' + A.mascot(88) + '<p>这个月还没记生活账。<br>点下面中间的「+」记一笔。</p></div>';
-      el.innerHTML = html;
-      return;
+      return html + '<div class="card empty">' + A.mascot(88) + '<p>这个月还没记生活账。<br>点下面中间的「+」记一笔。</p></div>' + loanCard();
     }
-
-    if (R.byCat.out.length) html += rankCard('钱花在哪了', 'out', R.byCat.out, R.outFen);
-    if (R.byCat.in.length) html += rankCard('钱从哪来', 'in', R.byCat.in, R.inFen);
-
+    html += rankCard(R.byCat, R.outFen, R.inFen);
+    html += loanCard();
     R.days.forEach(function (d) {
       html += '<div class="card life-day"><div class="ld-head"><span>' + dayHead(d.date) + '</span><span class="ld-sum">' +
         (d.inFen ? '<em class="up">收 ' + yuan(d.inFen) + '</em>' : '') + (d.outFen ? '<em>支 ' + yuan(d.outFen) + '</em>' : '') + '</span></div>' +
@@ -333,13 +346,71 @@
             '<button class="x" data-ldel="' + r.id + '" aria-label="删除">' + ic('x', 18) + '</button></div>';
         }).join('') + '</div>';
     });
-    el.innerHTML = html;
+    return html;
   }
 
-  function rankCard(title, dir, list, total) {
+  function yearView(td) {
+    var y = L.year, Y = C.summarizeLifeYear(S.get().records, y, td);
+    var isThis = y === td.slice(0, 4);
+    var avgRule = Y.monthsCounted ? '平均每月 = 全年加起来 ÷ ' + Y.monthsCounted + ' 个月（从这一年第一次记账的月份算到' + (isThis ? '这个月' : '12 月') + '）。' : '';
+    var html = '<div class="hero-card">' +
+      '<div class="hero-lbl">' + y + '年支出</div>' +
+      '<div class="hero-num"><small>¥</small>' + C.fmt(Y.outFen) + '</div>' +
+      '<div class="hero-sub">' + (Y.monthsCounted ? '平均每月 ' + yuan(Y.avgOutFen) : '这一年还没记生活账') + '</div></div>' +
+      '<div class="card"><div class="kv">' +
+      '<div><span>收入</span><b>' + yuan(Y.inFen) + '</b></div>' +
+      '<div><span>结余' + A.tip(BAL_TIP) + '</span><b class="' + (Y.balanceFen >= 0 ? 'up' : 'down') + '">' + yuan(Y.balanceFen) + '</b></div>' +
+      '</div><div class="kv">' +
+      '<div><span>月均收入</span><b>' + yuan(Y.avgInFen) + '</b></div>' +
+      '<div><span>月均结余' + (avgRule ? A.tip(avgRule) : '') + '</span><b class="' + (Y.avgBalanceFen >= 0 ? 'up' : 'down') + '">' + yuan(Y.avgBalanceFen) + '</b></div>' +
+      '</div></div>';
+    if (!Y.monthsCounted) return html + '<div class="card empty">' + A.mascot(88) + '<p>' + y + '年还没有生活账。</p></div>' + loanCard();
+
+    // 每月趋势
+    var vals = Y.months.map(function (m) { return L.tKind === 'out' ? m.outFen : L.tKind === 'in' ? m.inFen : m.inFen - m.outFen; });
+    var defSel = isThis ? Number(td.slice(5, 7)) - 1 : 11;
+    var sel = L.sel == null ? defSel : L.sel;
+    var kname = { out: '支出', in: '收入', bal: '结余' }[L.tKind];
+    html += '<div class="card"><div class="cal-top"><div class="card-title" style="margin:0">每月趋势</div>' +
+      seg('data-lt', L.tKind, [['out', '支出'], ['in', '收入'], ['bal', '结余']]) + '</div>' +
+      monthBars(vals, { sel: sel, kind: L.tKind, attr: 'data-lbm' }) +
+      '<div class="bm-cap"><span>' + (sel + 1) + '月' + kname + ' <b class="' + (L.tKind === 'bal' ? (vals[sel] >= 0 ? 'up' : 'down') : L.tKind === 'in' ? 'up' : '') + '">' + yuan(vals[sel]) + '</b></span>' +
+      '<button class="link-btn" data-lgo="' + y + '-' + pad(sel + 1) + '">看这个月明细 ›</button></div></div>';
+    html += rankCard(Y.byCat, Y.outFen, Y.inFen);
+    html += loanCard();
+    return html;
+  }
+
+  /** 12 个月的柱状图（经营账本也用它）。kind：out 支出（棕色）/ in 收入（红）/ bal、profit 正红负绿 */
+  function monthBars(vals, o) {
+    var W = 340, H = 168, T = 16, B = 138, ph = B - T;
+    var top = Math.max(0, Math.max.apply(null, vals)), bot = Math.min(0, Math.min.apply(null, vals));
+    if (top === 0 && bot === 0) top = 1;
+    function yv(v) { return T + (top - v) / (top - bot) * ph; }
+    var slot = W / 12, bw = Math.min(18, slot * 0.62), zero = yv(0);
+    var svg = '<svg class="mbars" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="每月柱状图">';
+    svg += '<line x1="0" x2="' + W + '" y1="' + zero + '" y2="' + zero + '" stroke="#e4d8ca" stroke-width="1"/>';
+    vals.forEach(function (v, i) {
+      var x = i * slot + (slot - bw) / 2, y1 = yv(Math.max(v, 0)), y2 = yv(Math.min(v, 0));
+      var hgt = Math.max(v ? 2 : 0, y2 - y1);
+      var col = o.kind === 'out' ? '#b07a4a' : o.kind === 'in' ? '#c8302a' : (v >= 0 ? '#c8302a' : '#2f8f4e');
+      var on = i === o.sel;
+      if (v) svg += '<rect x="' + x.toFixed(1) + '" y="' + (v >= 0 ? zero - hgt : zero).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hgt.toFixed(1) +
+        '" rx="4" fill="' + col + '" opacity="' + (on ? 1 : 0.5) + '"/>';
+      svg += '<text x="' + (i * slot + slot / 2).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="12" fill="' + (on ? '#2b1d16' : '#8c7b70') + '"' + (on ? ' font-weight="700"' : '') + '>' + (i + 1) + '</text>';
+      svg += '<rect class="bm-hit" ' + o.attr + '="' + i + '" x="' + (i * slot).toFixed(1) + '" y="0" width="' + slot.toFixed(1) + '" height="' + H + '" fill="transparent"><title>' + (i + 1) + '月</title></rect>';
+    });
+    return svg + '</svg>';
+  }
+
+  function rankCard(byCat, outFen, inFen) {
+    var k = L.rKind, list = byCat[k], total = k === 'out' ? outFen : inFen;
+    var html = '<div class="card"><div class="cal-top"><div class="card-title" style="margin:0">' + (k === 'out' ? '钱花在哪了' : '钱从哪来') + '</div>' +
+      seg('data-lr', k, [['out', '支出'], ['in', '收入']]) + '</div>';
+    if (!list.length) return html + '<div class="empty" style="padding:14px 0">' + (k === 'out' ? '这段时间没有支出' : '这段时间没有收入') + '</div></div>';
     var max = list[0][1] || 1;
-    return '<div class="card"><div class="card-title">' + title + '</div>' + list.map(function (x) {
-      var c = findCat('life', dir, x[0]), pct = total ? Math.round(x[1] * 100 / total) : 0;
+    return html + list.map(function (x) {
+      var c = findCat('life', k, x[0]), pct = total ? Math.round(x[1] * 100 / total) : 0;
       return '<div class="rank-row">' + catBubble(c, 18) +
         '<span class="rk-n">' + esc(c[1]) + '</span>' +
         '<span class="rk-bar"><i class="t-' + c[3] + '" style="width:' + Math.max(4, Math.round(x[1] * 100 / max)) + '%"></i></span>' +
@@ -347,9 +418,26 @@
     }).join('') + '</div>';
   }
 
+  function loanCard() {
+    var s = C.loanSummary(S.get().records);
+    if (!s.any) return '';
+    return '<div class="card"><div class="card-title">借钱还钱' +
+      A.tip('所有日子加在一起算：还欠别人 = 借款 − 还款，别人还欠我 = 借出 − 收回借款。只按账本里记过的算，以前借的钱没记过的话，这里会算少。') + '</div>' +
+      '<div class="kv"><div><span>我还欠别人</span><b>' + yuan(s.oweFen) + '</b></div>' +
+      '<div><span>别人还欠我</span><b>' + yuan(s.owedFen) + '</b></div></div>' +
+      '<div class="loan-sub">借来 ' + yuan(s.borrowFen) + ' · 已还 ' + yuan(s.repayFen) + '<br>借出 ' + yuan(s.lendFen) + ' · 已收回 ' + yuan(s.collectFen) + '</div></div>';
+  }
+
   document.getElementById('page-ledger').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-lm]');
-    if (b && !b.disabled) { L.month = C.shiftMonth(L.month, Number(b.dataset.lm)); window.Ledger.render(); return; }
+    if (window.Ledger.book() !== 'life') return;
+    var b;
+    if ((b = e.target.closest('[data-lmode]'))) { L.mode = b.dataset.lmode; L.sel = null; window.Ledger.render(); return; }
+    if ((b = e.target.closest('[data-lm]')) && !b.disabled) { L.month = C.shiftMonth(L.month, Number(b.dataset.lm)); window.Ledger.render(); return; }
+    if ((b = e.target.closest('[data-ly]')) && !b.disabled) { L.year = String(Number(L.year) + Number(b.dataset.ly)); L.sel = null; window.Ledger.render(); return; }
+    if ((b = e.target.closest('[data-lt]'))) { L.tKind = b.dataset.lt; window.Ledger.render(); return; }
+    if ((b = e.target.closest('[data-lr]'))) { L.rKind = b.dataset.lr; window.Ledger.render(); return; }
+    if ((b = e.target.closest('[data-lbm]'))) { L.sel = Number(b.getAttribute('data-lbm')); window.Ledger.render(); return; }
+    if ((b = e.target.closest('[data-lgo]'))) { L.mode = 'month'; L.month = b.dataset.lgo; window.Ledger.render(); window.scrollTo(0, 0); return; }
     var x = e.target.closest('[data-ldel]');
     if (x) {
       var id = x.dataset.ldel;
@@ -363,5 +451,5 @@
     }
   });
 
-  window.Life = { open: open, close: close, renderLedger: renderLedger, LIFE: LIFE };
+  window.Life = { open: open, close: close, renderLedger: renderLedger, monthBars: monthBars, LIFE: LIFE };
 })();

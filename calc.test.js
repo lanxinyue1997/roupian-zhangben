@@ -414,3 +414,39 @@ test('生活账汇总，并且不混进摆摊的账', () => {
   assert.deepEqual(R.days.map(d => d.date), ['2026-12-09']);
   assert.equal(R.totals.purchaseFen, 30000);
 });
+
+test('生活账按年：每月、月均从第一次记账的月份算起', () => {
+  const L = (date, dir, cat, fen) => ({ type: 'life', date, dir, cat, amountFen: fen, ts: 1 });
+  const recs = [
+    L('2026-10-05', 'out', 'food', 30000), L('2026-11-02', 'out', 'food', 20000), L('2026-12-01', 'out', 'bus', 10000),
+    L('2026-11-20', 'in', 'salary', 500000), L('2025-12-31', 'out', 'food', 99900), L('2027-01-01', 'out', 'food', 88800)
+  ];
+  const Y = C.summarizeLifeYear(recs, 2026, '2026-12-09');
+  assert.equal(Y.outFen, 60000);
+  assert.equal(Y.inFen, 500000);
+  assert.equal(Y.months[9].outFen, 30000);
+  assert.equal(Y.months[10].inFen, 500000);
+  assert.equal(Y.months[0].outFen, 0);
+  assert.equal(Y.monthsCounted, 3);                 // 10、11、12 月
+  assert.equal(Y.avgOutFen, 20000);
+  assert.equal(Y.avgBalanceFen, Math.round(440000 / 3));
+  // 往年按到 12 月算
+  assert.equal(C.summarizeLifeYear(recs, 2025, '2026-12-09').monthsCounted, 1);
+  assert.equal(C.summarizeLifeYear([], 2026, '2026-12-09').monthsCounted, 0);
+  // 经营账本的“某一年”范围
+  assert.deepEqual(C.rangeOf('2026', '2026-12-09'), { from: '2026-01-01', to: '2026-12-09' });
+  assert.deepEqual(C.rangeOf('2025', '2026-12-09'), { from: '2025-01-01', to: '2025-12-31' });
+});
+
+test('借钱还钱：还欠别人 / 别人还欠我', () => {
+  const L = (dir, cat, fen, del) => ({ type: 'life', date: '2026-12-01', dir, cat, amountFen: fen, deleted: !!del });
+  const s = C.loanSummary([
+    L('in', 'borrow', 1000000), L('out', 'repay', 300000), L('out', 'lend', 50000), L('in', 'collect', 20000),
+    L('out', 'repay', 999999, true), L('out', 'food', 1500)
+  ]);
+  assert.equal(s.any, true);
+  assert.equal(s.oweFen, 700000);
+  assert.equal(s.owedFen, 30000);
+  assert.equal(C.loanSummary([L('out', 'repay', 5000)]).oweFen, 0);   // 以前借的没记，不会变成负数
+  assert.equal(C.loanSummary([L('out', 'food', 5000)]).any, false);
+});
