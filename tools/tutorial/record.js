@@ -160,7 +160,7 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await tap('#dayClose', { hint: 700, after: 900 });
 
   // 第 8 课：计算器
-  await chapter(8, '估算：卖多少能赚多少', '出摊前心里有个数');
+  await chapter(8, '估算：卖多少赚多少', '出摊前心里有个数');
   await say('点下面的「估算」', 0); await wait(800); await tap('.tabbar [data-page=calc]', { after: 900 });
   await say('先选卖的是哪一种', 0); await tap('[data-csku=s1]', { after: 900 });
   await say('再填上卖几碗，|马上算出*能赚多少*', 0);

@@ -680,3 +680,25 @@ body.entry-open { overflow: hidden; }
 .life-day .list-item .cb { width: 36px; height: 36px; }
 .li-note { color: var(--muted); font-size: 14px; margin-left: 6px; }
 .list-item .amt.up { color: var(--red); }
+
+/* 矮屏手机（或者在浏览器里打开、地址栏占了位置）：键盘和分类收紧一点，多露出几排分类 */
+@media (max-height: 760px) {
+  .en-head { padding-top: calc(6px + env(safe-area-inset-top)); }
+  .en-close { width: 40px; height: 40px; }
+  .en-book button { height: 34px; font-size: 15px; }
+  .en-dir { padding: 2px 0 0; }
+  .en-dir button { height: 34px; font-size: 17px; }
+  .en-cats { padding: 4px 6px 6px; }
+  .en-cat { min-height: 70px; padding: 4px 0; font-size: 13px; }
+  .en-cat .cb { width: 44px; height: 44px; }
+  .en-pad { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
+  .en-amt { padding-bottom: 4px; }
+  .en-num b { font-size: 28px; }
+  .en-num small { min-height: 0; }
+  .en-meta { padding: 6px 0; }
+  .en-date, .en-meta input { height: 38px; }
+  .en-for { padding-bottom: 6px; }
+  .en-for button:not(.tip) { height: 32px; }
+  .keys { gap: 6px; }
+  .keys button { height: 44px; min-height: 0; font-size: 22px; }
+}
