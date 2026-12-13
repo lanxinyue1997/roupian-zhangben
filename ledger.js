@@ -26,7 +26,9 @@
     var t = a >= 10000 ? (a / 10000).toFixed(1).replace(/\.0$/, '') + '万' : String(Math.round(a));
     return (v > 0 ? '+' : v < 0 ? '-' : '') + t;
   }
-  function operated(d) { return Object.keys(d.sessions).length > 0 || d.purchaseFen > 0; }
+  function operated(d) { return d.operated || d.purchaseFen > 0; }
+  var St = window.Stall;
+  var PNAME = { am: '早市', noon: '午市', pm: '晚市' }, PICON = { am: 'sunrise', noon: 'sun', pm: 'moon' };
 
   // =====================================================
   function render() {
@@ -35,8 +37,8 @@
     if (!state.month) state.month = td.slice(0, 7);
     if (!state.year) state.year = td.slice(0, 4);
     var rg = C.rangeOf(state.range === 'year' ? state.year : state.range, td);
-    var R = C.summarizeRange(recs, st, rg.from, rg.to, ci.bySku);
-    var any = recs.some(function (r) { return !r.deleted && (r.type === 'sale' || r.type === 'extra' || r.type === 'stock' || r.type === 'purchase'); });
+    var R = C.summarizeRange(recs, st, rg.from, rg.to, ci.bySku, Date.now());
+    var any = recs.some(function (r) { return !r.deleted && (r.type === 'sale' || r.type === 'extra' || r.type === 'stock' || r.type === 'purchase' || r.type === 'trip' || r.type === 'rest'); });
     var html = '<div class="mini-seg book-seg" role="tablist" aria-label="看哪个账本">' +
       [['biz', '经营账本'], ['life', '生活账本']].map(function (b) {
         return '<button data-book="' + b[0] + '" role="tab" aria-selected="' + (state.book === b[0]) + '"' + (state.book === b[0] ? ' class="on"' : '') + '>' + b[1] + '</button>';
@@ -63,7 +65,7 @@
       html += '<div class="cal-nav life-nav"><button data-by="-1"' + (state.year > fy ? '' : ' disabled') + ' aria-label="上一年">' + ic('down', 20) + '</button>' +
         '<b>' + state.year + '年</b><button data-by="1"' + (state.year < td.slice(0, 4) ? '' : ' disabled') + ' aria-label="下一年">' + ic('down', 20) + '</button></div>';
     }
-    html += summaryCard(R, rg);
+    html += summaryCard(R, rg, C.restDays(recs, rg.from, rg.to));
     html += state.range === 'year' ? yearCard(st, ci, td) : '<div class="card" id="calCard"></div>';
     if (R.days.length) html += sessionCard(R);
     html += paybackCard(st, ci, td);
@@ -73,7 +75,7 @@
   }
 
   // ---------- 总账 ----------
-  function summaryCard(R, rg) {
+  function summaryCard(R, rg, rd) {
     var t = R.totals;
     var rname = state.range === 'year' ? state.year + '年' : RANGES.filter(function (r) { return r[0] === state.range; })[0][1];
     var span = state.range === 'all' ? '从开张到今天' : dateLabel(rg.from).replace(/ 周./, '') + ' — ' + dateLabel(rg.to).replace(/ 周./, '');
@@ -90,10 +92,12 @@
       kv('经营利润', yuan(t.realProfitFen)) +
       kv('一次性支出', yuan(t.oneTimeFen)) +
       '</div><div class="kv three">' +
-      kv('出摊', t.operatingDays + ' 天') +
+      kv('出摊', t.operatingDays + ' 天', rd.count ? tip('另有 ' + rd.count + ' 天没出摊：' + Object.keys(rd.byReason).map(function (k) {
+        return St.restText({ reason: k }) + ' ' + rd.byReason[k] + ' 天';
+      }).join('，') + '。') : '') +
       kv('日均', t.avgBowls + ' ' + esc(A.mainUnit())) +
       kv('时薪', t.hourlyFen === null ? '—' : yuan(t.hourlyFen),
-        tip(t.hourlyFen === null ? '在首页「出摊时长」填每场摆了几个小时，就能算时薪。以前的日子，在日历上点开那天补填。' : '按填了时长的 ' + t.hours + ' 小时算：经营利润 ÷ 小时数。')) +
+        tip(t.hourlyFen === null ? '在「今日」点「开始出摊」「收摊」，就自动算出摊时长和时薪。' : '按有出摊时长的 ' + t.hours + ' 小时算：经营利润 ÷ 小时数。出摊时长按每一趟的出摊、收摊时间算；以前手动填的小时数也算进去。')) +
       '</div></div>';
   }
   function kv(k, v, extra) {
@@ -124,7 +128,8 @@
 
   function renderCalCard(st, ci, td) {
     var ym = state.month, cells = C.monthCells(ym);
-    var R = C.summarizeRange(S.get().records, st, cells.from, cells.to, ci.bySku);
+    var R = C.summarizeRange(S.get().records, st, cells.from, cells.to, ci.bySku, Date.now());
+    var rest = C.restDays(S.get().records, cells.from, cells.to).byDate;
     var byDate = {};
     R.days.forEach(function (d) { byDate[d.date] = d; });
     var total = 0;
@@ -145,12 +150,21 @@
       cells.dates.forEach(function (date) {
         var d = byDate[date], n = Number(date.slice(8));
         var isToday = date === td, future = date > td;
-        if (d && operated(d)) {
+        // 出过摊的写赚了多少；标了没出摊的写“休”（那天只买了东西、没卖，也算没出摊）
+        if (d && (d.operated || (operated(d) && !rest[date]))) {
           var cls = d.realProfitFen > 0 ? 'up' : d.realProfitFen < 0 ? 'down' : 'flat';
           html += '<button class="cal-d ' + cls + (isToday ? ' today' : '') + '" data-day="' + date + '">' +
             '<span class="n">' + (isToday ? '今' : n) + '</span><span class="v">' + short(d.realProfitFen) + '</span></button>';
+        } else if (rest[date]) {
+          // 没出摊：写“休”和原因的小图标（下雨是雨伞）
+          var rr = rest[date];
+          html += '<button class="cal-d rest' + (isToday ? ' today' : '') + '" data-rday="' + date + '" aria-label="' + n + '日没出摊：' + esc(St.restText(rr)) + '">' +
+            '<span class="n">' + (isToday ? '今' : n) + '</span><span class="v">' + ic(St.REST_ICON[rr.reason] || 'dots', 12) + '休</span></button>';
+        } else if (!future) {
+          // 什么都没记的日子：空白，点了可以补记“那天没出摊”
+          html += '<button class="cal-d blank' + (isToday ? ' today' : '') + '" data-blank="' + date + '" aria-label="' + n + '日没有记账"><span class="n">' + (isToday ? '今' : n) + '</span></button>';
         } else {
-          html += '<div class="cal-d' + (future ? ' future' : '') + (isToday ? ' today' : '') + '"><span class="n">' + (isToday ? '今' : n) + '</span></div>';
+          html += '<div class="cal-d future"><span class="n">' + n + '</span></div>';
         }
       });
       html += '</div>';
@@ -159,7 +173,7 @@
     }
 
     html += '<div class="cal-sum"><span>' + mnum + '月累计经营利润' +
-      tip('这个月每天“营业额 − 当天买东西花的钱”加起来，不含摊车、广告这类一次性支出。红色是赚，绿色是亏，点日历上的某一天看明细。') +
+      tip('这个月每天“营业额 − 当天买东西花的钱”加起来，不含摊车、广告这类一次性支出。红色是赚，绿色是亏，点日历上的某一天看明细。写“休”的是没出摊的日子；空白的日子什么都没记，点一下可以补记“那天没出摊”。') +
       '</span><b class="' + signCls(total) + '">' + signed(total) + '</b></div>';
 
     $('calCard').innerHTML = html;
@@ -256,10 +270,10 @@
       return '<div class="dd-buy"><span>' + esc(d.byProduct[id].name) + '</span><b>' + d.byProduct[id].qty + ' ' + esc(A.unitOfProduct(id)) + '</b></div>';
     });
     if (sold.length) html += '<div class="dd-sub">卖了</div>' + sold.join('');
-    var ses = ['am', 'pm'].filter(function (k) { return d.sessions[k]; }).map(function (k) {
-      return '<div class="dd-buy"><span>' + ic(k === 'am' ? 'sun' : 'moon', 16) + (k === 'am' ? '早市' : '晚市') + '营业额</span><b>' + yuan(d.sessions[k].revenueFen) + '</b></div>';
+    var ses = C.PERIOD_KEYS.filter(function (k) { return d.sessions[k]; }).map(function (k) {
+      return '<div class="dd-buy"><span>' + ic(PICON[k], 16) + PNAME[k] + '营业额</span><b>' + yuan(d.sessions[k].revenueFen) + '</b></div>';
     });
-    if (ses.length) html += '<div class="dd-sub">出摊</div>' + ses.join('');
+    if (ses.length) html += '<div class="dd-sub">分时段</div>' + ses.join('');
     var buys = S.get().records.filter(function (r) { return !r.deleted && r.type === 'purchase' && r.date === date; });
     if (buys.length || d.fixedFen) {
       html += '<div class="dd-sub">买的东西</div>' + buys.map(function (r) {
@@ -269,8 +283,9 @@
         (d.fixedFen ? '<div class="dd-buy"><span>旧版固定开销</span><b>' + yuan(d.fixedFen) + '</b></div>' : '');
     }
 
-    // 出摊时长 → 时薪
-    html += '<div class="dd-sub">出摊时长</div>' + A.hoursRows(date);
+    // 出摊时长 → 时薪：点过「开始出摊 / 收摊」的按每一趟算（点某一趟能改时间、地点）；以前的日子还是手动填小时数
+    if (d.trips.length) html += '<div class="dd-sub">出摊' + (d.hours > 0 ? ' · 共 ' + d.hours + ' 小时' : '') + '</div><div class="dd-trips">' + St.tripRows(d.trips) + '</div>';
+    else html += '<div class="dd-sub">出摊时长</div>' + A.hoursRows(date);
     if (d.hours > 0) {
       html += d.realProfitFen > 0
         ? '<div class="cheer">辛苦了 ' + d.hours + ' 小时，相当于时薪 ' + yuan(Math.round(d.realProfitFen / d.hours)) + '</div>'
@@ -280,32 +295,53 @@
     A.openSheet(html);
 
     $('dayClose').onclick = A.closeSheet;
+    var tb = document.querySelector('#sheet .dd-trips');
+    if (tb) tb.onclick = function (e) {
+      var b = e.target.closest('[data-trip]'); if (!b) return;
+      St.editTrip(b.dataset.trip, function () { render(); openDay(date); });
+    };
   }
 
-  // ---------- 早晚市对比 ----------
+  // ---------- 没出摊的日子（日历上写“休”的） ----------
+  function openRestDay(date) {
+    var r = St.restOn(date); if (!r) return;
+    A.openSheet('<h3>' + dateLabel(date) + '</h3>' +
+      '<div class="rest-show">' + ic(St.REST_ICON[r.reason] || 'dots', 32) + '<b>没出摊：' + esc(St.restText(r)) + '</b></div>' +
+      '<button class="btn btn-ghost big wide" id="rdChange">改原因</button>' +
+      '<button class="btn btn-ghost big wide" id="rdUndo">其实出摊了 / 标错了，撤销</button>' +
+      '<button class="btn btn-red big wide" id="rdClose">关闭</button>');
+    function again() { render(); }
+    $('rdClose').onclick = A.closeSheet;
+    $('rdUndo').onclick = function () { A.closeSheet(); St.unrest(date, again); };
+    $('rdChange').onclick = function () { St.openRest(date, again); };
+  }
+
+  // ---------- 早市、午市、晚市对比 ----------
   function sessionCard(R) {
-    var am = R.sessions.am, pm = R.sessions.pm;
-    function col(name, x) {
+    var keys = C.PERIOD_KEYS.filter(function (k) { return R.sessions[k].count; });
+    if (!R.sessions.noon.count) keys = ['am', 'pm'];   // 没出过午市就只比早晚市
+    function col(k) {
+      var x = R.sessions[k], name = ic(PICON[k], 18) + PNAME[k];
       if (!x.count) return '<div class="cmp-col"><div class="cmp-h">' + name + '</div><div class="muted small">这段时间没出</div></div>';
       return '<div class="cmp-col"><div class="cmp-h">' + name + '</div>' +
         '<div><span>出摊</span><b>' + x.count + ' 场</b></div>' +
         '<div><span>每场营业额</span><b>' + yuan(x.avgRevenueFen) + '</b></div>' +
         '<div><span>每场赚</span><b class="' + signCls(x.avgProfitFen) + '">' + yuan(x.avgProfitFen) + '</b></div></div>';
     }
+    var done = keys.filter(function (k) { return R.sessions[k].count; });
     var verdict = '';
-    if (am.count && pm.count) {
-      var diff = am.avgProfitFen - pm.avgProfitFen;
-      var better = diff >= 0 ? '早市' : '晚市';
-      verdict = Math.abs(diff) < 100 ? '早市和晚市差不多，都值得做。' : better + '每场多赚 ' + yuan(Math.abs(diff)) + '。';
-      [['早市', am], ['晚市', pm]].forEach(function (x) {
-        if (x[1].avgProfitFen < 0) verdict += x[0] + '每场平均在亏钱，值得想想还要不要做。';
-      });
-    } else if (am.count || pm.count) {
-      verdict = '这段时间只出了' + (am.count ? '早市' : '晚市') + '，两场都出过才能比较。';
+    if (done.length >= 2) {
+      var sorted = done.slice().sort(function (a, b) { return R.sessions[b].avgProfitFen - R.sessions[a].avgProfitFen; });
+      var best = sorted[0], worst = sorted[sorted.length - 1];
+      var diff = R.sessions[best].avgProfitFen - R.sessions[worst].avgProfitFen;
+      verdict = diff < 100 ? '几个时段差不多，都值得做。' : PNAME[best] + '每场比' + PNAME[worst] + '多赚 ' + yuan(diff) + '。';
+      done.forEach(function (k) { if (R.sessions[k].avgProfitFen < 0) verdict += PNAME[k] + '每场平均在亏钱，值得想想还要不要做。'; });
+    } else if (done.length === 1) {
+      verdict = '这段时间只出了' + PNAME[done[0]] + '，出过两个时段才能比较。';
     }
-    return '<div class="card"><div class="card-title">' + ic('sun', 20) + '早市值不值得做' +
-      tip('都是平均每场的数。买东西是按天记的，分不清哪场用的，所以每场赚多少 = 这场营业额 − 卖出份数 × 单份成本（「估算」页里账本实测的成本）。') + '</div>' +
-      '<div class="cmp">' + col(ic('sun', 18) + '早市', am) + col(ic('moon', 18) + '晚市', pm) + '</div>' +
+    return '<div class="card"><div class="card-title">' + ic('sun', 20) + '哪个时段更赚' +
+      tip('都是平均每场的数。每一笔按记账时间自动分到早市、午市、晚市。买东西是按天记的，分不清哪场用的，所以每场赚多少 = 这场营业额 − 卖出份数 × 单份成本（「估算」页里账本实测的成本）。') + '</div>' +
+      '<div class="cmp' + (keys.length === 3 ? ' three' : '') + '">' + keys.map(col).join('') + '</div>' +
       (verdict ? '<div class="verdict">' + verdict + '</div>' : '') + '</div>';
   }
 
@@ -321,7 +357,12 @@
       '<div class="pay-bar' + (p.reached ? ' done' : '') + '"><i style="width:' + Math.round(p.ratio * 100) + '%"></i></div>';
     if (p.reached) html += '<div class="cheer">已经全部回本！之后赚的都是自己的</div>';
     else if (p.earnedFen < 0) html += '<div class="verdict">累计下来还是亏的，先把每天保本做到。</div>';
-    else if (p.daysLeft) html += '<div class="verdict">照现在的速度，大约再出摊 <b class="up">' + p.daysLeft + '</b> 天回本</div>';
+    else if (p.daysLeft) {
+      html += '<div class="verdict">照现在的速度，大约再出摊 <b class="up">' + p.daysLeft + '</b> 天回本</div>';
+      // 下雨、车坏不出摊的日子也算进去，换算成日历上的天数
+      if (p.calDaysLeft) html += '<div class="pay-cal">按最近 30 天的出摊率 ' + Math.round(p.attendance.rate * 100) + '%，大约还要 <b>' + p.calDaysLeft + '</b> 天' +
+        tip('出摊率 = 出摊天数 ÷（出摊天数 + 没出摊天数）。最近 30 天出摊 ' + p.attendance.worked + ' 天、没出摊 ' + p.attendance.rest + ' 天；什么都没记的日子不算。') + '</div>';
+    }
     return html + '</div>';
   }
 
@@ -349,6 +390,10 @@
     if (m && !m.disabled) { state.month = C.shiftMonth(state.month, Number(m.dataset.mon)); render(); return; }
     var dy = e.target.closest('[data-day]');
     if (dy) { openDay(dy.dataset.day); return; }
+    var rd = e.target.closest('[data-rday]');
+    if (rd) { openRestDay(rd.dataset.rday); return; }
+    var bl = e.target.closest('[data-blank]');
+    if (bl) { St.openRest(bl.dataset.blank, function () { render(); }); return; }
   });
 
   window.Ledger = { render: render, openDay: openDay, book: function () { return state.book; } };

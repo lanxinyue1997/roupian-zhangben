@@ -125,6 +125,7 @@
     var mainProductId = findProductIdOfSku(settings, settings.mainSkuId);
     var sessionFixedSnap = {};
     var hoursPick = {};
+    var trips = [];
 
     function sess(k) {
       if (!s.sessions[k]) s.sessions[k] = { revenueFen: 0, estCostFen: 0, fixedFen: 0 };
@@ -158,7 +159,7 @@
       if (r.type === 'sale') {
         addItems(r, r.qty);
       } else if (r.type === 'stock') {
-        var sold = Math.max(0, (r.brought || 0) - (r.left || 0));
+        var sold = stockSold(r);
         if (sold > 0) addItems(r, sold);
         else sess(r.session);
       } else if (r.type === 'extra') {
@@ -176,14 +177,40 @@
         if (!hoursPick[hk] || (r.ts || 0) >= (hoursPick[hk].ts || 0)) hoursPick[hk] = r;
       } else if (r.type === 'goal') {
         s.goal = { type: r.goalType, profitFen: r.profitFen || 0, bowls: r.bowls || 0 }; // 后记的覆盖先记的
+      } else if (r.type === 'trip') {
+        trips.push(r);
       }
     }
 
-    Object.keys(hoursPick).forEach(function (k) {
-      if (!(hoursPick[k].hours > 0)) return;
-      s.hoursBy[k] = hoursPick[k].hours;
-      s.hours = Math.round(((s.hours || 0) + hoursPick[k].hours) * 100) / 100;
+    // 出摊时长：这天点过「开始出摊 / 收摊」的，按每一趟的起止时间算（还没收的那趟算到 opts.now）；
+    // 旧日子没有起止时间，用以前手动填的小时数
+    trips.sort(function (a, b) { return (a.startTs || 0) - (b.startTs || 0); });
+    s.trips = trips;
+    s.periodMin = { am: 0, noon: 0, pm: 0 };
+    var tripMin = 0, timed = false;
+    trips.forEach(function (t) {
+      if (!(t.startTs > 0)) return;
+      timed = true;
+      var end = t.endTs || opts.now;
+      if (!(end > t.startTs)) return;
+      tripMin += (end - t.startTs) / 60000;
+      var pm = periodMinutes(t.startTs, end, settings.periods);
+      PERIOD_KEYS.forEach(function (k) { s.periodMin[k] += pm[k]; });
     });
+    if (timed) {
+      s.hoursFrom = 'trips';
+      s.hours = tripMin > 0 ? Math.round(tripMin / 60 * 100) / 100 : null;
+    } else {
+      Object.keys(hoursPick).forEach(function (k) {
+        if (!(hoursPick[k].hours > 0)) return;
+        s.hoursBy[k] = hoursPick[k].hours;
+        s.hours = Math.round(((s.hours || 0) + hoursPick[k].hours) * 100) / 100;
+      });
+      if (s.hours) s.hoursFrom = 'typed';
+    }
+
+    // 这天算不算出过摊：卖过东西、登记过营业额、盘点过，或者点过「开始出摊」
+    s.operated = Object.keys(s.sessions).length > 0 || trips.length > 0;
 
     if (Object.keys(s.sessions).length === 0 && opts.assumeSession) sess(opts.assumeSession);
 
@@ -196,6 +223,15 @@
     s.realProfitFen = s.revenueFen - s.purchaseFen - s.fixedFen;   // 真实利润
     s.estProfitFen = s.revenueFen - s.estCostFen - s.fixedFen;     // 估算利润
     return s;
+  }
+
+  /**
+   * 盘点的商品卖了几个 = 带了 − 剩下。
+   * v14 起出摊时先填“带了几个”，收摊才填“剩几个”：还没填剩几个之前，先不算卖出（免得一出摊就算全卖光）。
+   */
+  function stockSold(r) {
+    if (r.trip && (r.left === null || r.left === undefined)) return 0;
+    return Math.max(0, (r.brought || 0) - (r.left || 0));
   }
 
   function findSku(settings, skuId) {
@@ -300,7 +336,7 @@
       var r = records[i];
       if (r.deleted || r.date < from || r.date > to) continue;
       if (r.type === 'sale' || r.type === 'stock') {
-        var q = r.type === 'sale' ? r.qty : Math.max(0, (r.brought || 0) - (r.left || 0));
+        var q = r.type === 'sale' ? r.qty : stockSold(r);
         if (q <= 0) continue;
         var pp = P(r.productId, r.productName);
         pp.revenueFen += q * r.priceFen;
@@ -380,23 +416,24 @@
    *   经营利润 = 营业额 − 日常采购 − 固定开销
    *   净利润   = 经营利润 − 一次性支出
    */
-  function summarizeRange(records, settings, from, to, costBySku) {
+  function summarizeRange(records, settings, from, to, costBySku, now) {
     var byDate = {};
     for (var i = 0; i < records.length; i++) {
       var r = records[i];
       if (r.deleted || !r.date || r.date < from || r.date > to) continue;
-      if (r.type === 'goal' || r.type === 'life') continue;   // 生活账不算进摆摊
+      if (r.type === 'goal' || r.type === 'life' || r.type === 'rest') continue;   // 生活账、没出摊的标记不算进摆摊的钱
       (byDate[r.date] = byDate[r.date] || []).push(r);
     }
     var t = { revenueFen: 0, purchaseFen: 0, fixedFen: 0, oneTimeFen: 0, realProfitFen: 0,
               operatingDays: 0, mainBowls: 0, totalItems: 0, hours: 0, hoursProfitFen: 0 };
-    var sess = { am: { count: 0, revenueFen: 0, estProfitFen: 0 }, pm: { count: 0, revenueFen: 0, estProfitFen: 0 } };
+    var sess = {};
+    PERIOD_KEYS.forEach(function (k) { sess[k] = { count: 0, revenueFen: 0, estProfitFen: 0 }; });
     var days = Object.keys(byDate).sort().reverse().map(function (date) {
-      var d = summarizeDay(byDate[date], date, settings, { costBySku: costBySku });
+      var d = summarizeDay(byDate[date], date, settings, { costBySku: costBySku, now: now });
       t.revenueFen += d.revenueFen; t.purchaseFen += d.purchaseFen; t.fixedFen += d.fixedFen;
       t.oneTimeFen += d.oneTimeFen; t.realProfitFen += d.realProfitFen;
       t.mainBowls += d.mainBowls; t.totalItems += d.totalItems;
-      if (Object.keys(d.sessions).length) t.operatingDays++;
+      if (d.operated) t.operatingDays++;
       if (d.hours > 0) { t.hours += d.hours; t.hoursProfitFen += d.realProfitFen; }
       Object.keys(d.sessions).forEach(function (k) {
         var x = d.sessions[k];
@@ -410,7 +447,7 @@
     t.netProfitFen = t.realProfitFen - t.oneTimeFen;
     t.avgBowls = t.operatingDays ? Math.round(t.mainBowls * 10 / t.operatingDays) / 10 : 0;
     t.hourlyFen = t.hours > 0 ? Math.round(t.hoursProfitFen / t.hours) : null;
-    ['am', 'pm'].forEach(function (k) {
+    PERIOD_KEYS.forEach(function (k) {
       var x = sess[k];
       x.avgRevenueFen = x.count ? Math.round(x.revenueFen / x.count) : 0;
       x.avgProfitFen = x.count ? Math.round(x.estProfitFen / x.count) : 0;
@@ -432,12 +469,196 @@
     var recent = all.days.filter(function (d) { return Object.keys(d.sessions).length; }).slice(0, 14);
     var sum = 0; recent.forEach(function (d) { sum += d.realProfitFen; });
     var avg = recent.length ? Math.round(sum / recent.length) : 0;
+    var daysLeft = left > 0 && avg > 0 ? ceilDiv(left, avg) : null;
+    // 再按最近 30 天的出摊率换算成日历上的天数（下雨、车坏不出摊的日子也算进去）；记录少于 7 天不算
+    var att = attendance(records, settings, today, 30), calDaysLeft = null;
+    if (daysLeft && att.recorded >= 7 && att.rate > 0) calDaysLeft = Math.max(daysLeft, Math.round(daysLeft / att.rate));
     return {
       investFen: invest, equipmentFen: settings.equipmentFen || 0, oneTimeFen: all.totals.oneTimeFen,
       earnedFen: earned, leftFen: left, reached: invest > 0 && left <= 0,
       ratio: invest > 0 ? clamp01(earned / invest) : 0,
-      avgDailyFen: avg, daysLeft: left > 0 && avg > 0 ? ceilDiv(left, avg) : null
+      avgDailyFen: avg, daysLeft: daysLeft,
+      attendance: att, calDaysLeft: calDaysLeft
     };
+  }
+
+  // ---------- 出摊、收摊（一趟）和时段 ----------
+
+  /*
+   * 一趟：从「开始出摊」到「收摊」。一天可以出好几趟。
+   * 时段：每一笔按记账时间自动分到早市 / 午市 / 晚市，分界时间在「店铺」里可以改。
+   *   默认 早市 02:00 起，午市 10:30 起，晚市 16:00 起（一直到第二天早市开始）。
+   */
+  var PERIOD_KEYS = ['am', 'noon', 'pm'];
+  var DEFAULT_PERIODS = { am: '02:00', noon: '10:30', pm: '16:00' };
+
+  /** '10:30' → 630（从零点算起的分钟数）；写错了返回 null */
+  function hm(s) {
+    var m = /^(\d{1,2}):(\d{2})$/.exec(String(s || '').trim());
+    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+    return Number(m[1]) * 60 + Number(m[2]);
+  }
+  function periodBounds(periods) {
+    var p = periods || {}, out = {};
+    PERIOD_KEYS.forEach(function (k) { var v = hm(p[k]); out[k] = v === null ? hm(DEFAULT_PERIODS[k]) : v; });
+    if (!(out.am < out.noon && out.noon < out.pm)) out = { am: 120, noon: 630, pm: 960 };   // 设置乱了就用默认
+    return out;
+  }
+  /** 三个分界时间是不是从早到晚排好的 */
+  function validPeriods(p) {
+    var a = hm(p && p.am), n = hm(p && p.noon), q = hm(p && p.pm);
+    return a !== null && n !== null && q !== null && a < n && n < q;
+  }
+  function dayStartTs(ms) { var d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }
+  function periodAtMinute(m, b) { return m >= b.am && m < b.noon ? 'am' : (m >= b.noon && m < b.pm ? 'noon' : 'pm'); }
+  /** 某个时刻属于哪个时段：'am' 早市 / 'noon' 午市 / 'pm' 晚市 */
+  function periodOf(ms, periods) {
+    return periodAtMinute((ms - dayStartTs(ms)) / 60000, periodBounds(periods));
+  }
+
+  /**
+   * 一段时间在各时段各占几分钟（按分界时间切开）。
+   * 6:00 出摊、14:30 收摊 → { am: 270, noon: 240, pm: 0 }，也就是早市 4.5 小时、午市 4 小时。
+   */
+  function periodMinutes(startTs, endTs, periods) {
+    var b = periodBounds(periods), out = { am: 0, noon: 0, pm: 0 };
+    if (!(startTs > 0) || !(endTs > startTs)) return out;
+    var marks = [b.am, b.noon, b.pm], t = startTs, guard = 0;
+    while (t < endTs && guard++ < 500) {
+      var ds = dayStartTs(t), m = (t - ds) / 60000, next = null;
+      for (var i = 0; i < marks.length; i++) {
+        if (marks[i] > m) { next = ds + marks[i] * 60000; break; }
+      }
+      if (next === null) {   // 过了晚市的分界，下一个分界是明天早市
+        var d = new Date(ds);
+        next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() + marks[0] * 60000;
+      }
+      var seg = Math.min(next, endTs);
+      out[periodAtMinute(m, b)] += (seg - t) / 60000;
+      t = seg;
+    }
+    PERIOD_KEYS.forEach(function (k) { out[k] = Math.round(out[k]); });
+    return out;
+  }
+
+  /** 一趟摆了几分钟（还没收摊的，算到 now）；没有出摊时间的旧记录返回 0 */
+  function tripMinutes(trip, now) {
+    if (!trip || !(trip.startTs > 0)) return 0;
+    var end = trip.endTs || now;
+    return end > trip.startTs ? Math.round((end - trip.startTs) / 60000) : 0;
+  }
+
+  /** 200 → '3 小时 20 分'；45 → '45 分'；120 → '2 小时' */
+  function durText(min) {
+    min = Math.max(0, Math.round(min || 0));
+    var h = Math.floor(min / 60), m = min % 60;
+    if (!h) return m + ' 分';
+    return h + ' 小时' + (m ? ' ' + m + ' 分' : '');
+  }
+
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+  /** 时间戳 → '2026-12-13' */
+  function localDate(ms) { var d = new Date(ms); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  /** 时间戳 → '06:05' */
+  function hhmm(ms) { var d = new Date(ms); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+  /** '2026-12-13' + '06:05' → 时间戳 */
+  function tsAt(date, hhmmText) {
+    var p = date.split('-'), m = hm(hhmmText);
+    if (m === null) return NaN;
+    return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]), Math.floor(m / 60), m % 60).getTime();
+  }
+
+  /** 正在出的那一趟（点了「开始出摊」还没点「收摊」）；没有返回 null */
+  function openTrip(records) {
+    var hit = null;
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (r.deleted || r.type !== 'trip' || r.endTs) continue;
+      if (!hit || (r.startTs || 0) > (hit.startTs || 0)) hit = r;
+    }
+    return hit;
+  }
+  /** 某一天的所有趟次，按出摊时间排好 */
+  function tripsOn(records, date) {
+    return records.filter(function (r) { return !r.deleted && r.type === 'trip' && r.date === date; })
+      .sort(function (a, b) { return (a.startTs || 0) - (b.startTs || 0); });
+  }
+
+  /**
+   * 是不是忘了收摊：摆了超过 14 小时；或者已经过了一夜（到了第二天早市开始的时间）还没收。
+   * （晚市摆过零点、还没到早市分界的，不算忘）
+   */
+  function isStaleTrip(trip, now, periods) {
+    if (!trip || trip.endTs || !(trip.startTs > 0)) return false;
+    if (now - trip.startTs > 14 * 3600000) return true;
+    return localDate(now) > trip.date && (now - dayStartTs(now)) / 60000 >= periodBounds(periods).am;
+  }
+
+  /** 这一趟最后一笔记账的时间（忘了收摊时，默认就当那时候收的）；一笔都没有返回 null */
+  function lastTripTs(records, tripId) {
+    var last = null;
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (r.deleted || r.trip !== tripId || r.type === 'trip') continue;
+      var t = r.at || r.ts || 0;
+      if (last === null || t > last) last = t;
+    }
+    return last;
+  }
+
+  /** 补记时选的时间落在哪一趟里（没有正好落进去的，就用离它最近的那趟）；这天没出过摊返回 null */
+  function tripAt(trips, ts, now) {
+    var best = null, bestGap = Infinity;
+    trips.forEach(function (t) {
+      if (!(t.startTs > 0)) return;
+      var end = t.endTs || now || t.startTs;
+      var gap = ts < t.startTs ? t.startTs - ts : (ts > end ? ts - end : 0);
+      if (gap < bestGap) { bestGap = gap; best = t; }
+    });
+    return best;
+  }
+
+  // ---------- 今天没出摊 ----------
+
+  var REST_REASONS = [['rain', '下雨 / 天气不好'], ['car', '车子没好 / 车坏了'], ['sick', '身体不舒服'],
+                      ['family', '家里有事'], ['rest', '休息'], ['other', '其他']];
+
+  function workedDates(records, from, to) {
+    var w = {};
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (r.deleted || !r.date || r.date < from || r.date > to) continue;
+      if (r.type === 'sale' || r.type === 'extra' || r.type === 'trip' || r.type === 'stock') w[r.date] = true;
+    }
+    return w;
+  }
+
+  /**
+   * 一段时间里标了「没出摊」的日子：{ byDate: {日期: 记录}, count, byReason: {rain: 2, …} }
+   * 那天其实出过摊的（卖过东西、点过出摊），不算没出摊。
+   */
+  function restDays(records, from, to) {
+    var byDate = {}, worked = workedDates(records, from, to);
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (r.deleted || r.type !== 'rest' || !r.date || r.date < from || r.date > to || worked[r.date]) continue;
+      if (!byDate[r.date] || (r.ts || 0) >= (byDate[r.date].ts || 0)) byDate[r.date] = r;
+    }
+    var byReason = {}, dates = Object.keys(byDate);
+    dates.forEach(function (d) { var k = byDate[d].reason || 'other'; byReason[k] = (byReason[k] || 0) + 1; });
+    return { byDate: byDate, count: dates.length, byReason: byReason };
+  }
+
+  /**
+   * 最近 n 天的出摊率 = 出摊天数 ÷（出摊天数 + 没出摊天数）。什么都没记的日子不算。
+   */
+  function attendance(records, settings, today, n) {
+    n = n || 30;
+    var from = dateMinus(today, n - 1);
+    var R = summarizeRange(records, settings, from, today, {});
+    var worked = R.totals.operatingDays, rest = restDays(records, from, today).count;
+    var recorded = worked + rest;
+    return { days: n, worked: worked, rest: rest, recorded: recorded, rate: recorded ? worked / recorded : null };
   }
 
   // ---------- 月历（账本页的日历） ----------
@@ -580,7 +801,11 @@
     findSku: findSku, skuLabel: skuLabel, measuredCosts: measuredCosts, dateMinus: dateMinus,
     rangeOf: rangeOf, summarizeRange: summarizeRange, payback: payback,
     shiftMonth: shiftMonth, monthCells: monthCells,
-    evalAmount: evalAmount, isLoan: isLoan, summarizeLife: summarizeLife, summarizeLifeYear: summarizeLifeYear, loanSummary: loanSummary
+    evalAmount: evalAmount, isLoan: isLoan, summarizeLife: summarizeLife, summarizeLifeYear: summarizeLifeYear, loanSummary: loanSummary,
+    PERIOD_KEYS: PERIOD_KEYS, DEFAULT_PERIODS: DEFAULT_PERIODS, REST_REASONS: REST_REASONS,
+    hm: hm, validPeriods: validPeriods, periodOf: periodOf, periodMinutes: periodMinutes, tripMinutes: tripMinutes, durText: durText,
+    localDate: localDate, hhmm: hhmm, tsAt: tsAt, openTrip: openTrip, tripsOn: tripsOn, isStaleTrip: isStaleTrip,
+    lastTripTs: lastTripTs, tripAt: tripAt, restDays: restDays, attendance: attendance, stockSold: stockSold
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Calc; // 给测试用

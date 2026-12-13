@@ -40,7 +40,7 @@
   function loanDir(cat) { return cat === 'borrow' || cat === 'collect' ? 'in' : 'out'; }
   var BIZ_COLOR = { meat: 'r', noodle: 'o', gas: 'y', seasoning: 'n', pack: 'b', other: 's' };
   function bizCats(dir) {
-    if (dir === 'in') return [['am', '早市', 'sun', 'y'], ['pm', '晚市', 'moon', 'p']];
+    if (dir === 'in') return [['am', '早市', 'sunrise', 'y'], ['noon', '午市', 'sun', 'o'], ['pm', '晚市', 'moon', 'p']];
     return A.PURCHASE_CATS.map(function (c) { return [c[0], c[1], c[2], BIZ_COLOR[c[0]] || 's']; });
   }
   function catsOf(book, dir) { return book === 'life' ? LIFE[dir] : bizCats(dir); }
@@ -283,7 +283,8 @@
               productId: pr ? pr.id : '', productName: pr ? pr.name : '', oneTime: once });
       if (once) tail += '（一次性）';
     } else {
-      S.add({ type: 'extra', date: E.date, session: c[0], amountFen: fen, note: note });
+      // 从「+」补记的营业额：自己选的时段，没有具体时间
+      S.add({ type: 'extra', date: E.date, session: c[0], periodManual: true, noTime: true, amountFen: fen, note: note });
       name += '营业额';
     }
     lastCat[E.book + E.dir] = c[0];

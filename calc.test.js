@@ -480,3 +480,146 @@ test('借钱还钱按人分开算，两个方向互不抵消', () => {
   assert.equal(s.owedFen, 20000);
   assert.equal(s.settled, 1);
 });
+
+// ---------- v14：出摊、收摊、时段、地点、没出摊 ----------
+
+const T = (h, m = 0, day = 13) => new Date(2026, 11, day, h, m).getTime();   // 2026-12-13 的某个时刻（本地时间）
+const P = { am: '02:00', noon: '10:30', pm: '16:00' };
+
+test('按记账时间自动分时段：10:20 早市，10:40 午市，晚市一直到第二天 02:00', () => {
+  assert.equal(C.periodOf(T(10, 20), P), 'am');
+  assert.equal(C.periodOf(T(10, 40), P), 'noon');
+  assert.equal(C.periodOf(T(10, 30), P), 'noon');     // 正好分界算后一个
+  assert.equal(C.periodOf(T(16, 0), P), 'pm');
+  assert.equal(C.periodOf(T(1, 30, 14), P), 'pm');     // 半夜 1 点半还是晚市
+  assert.equal(C.periodOf(T(2, 0, 14), P), 'am');
+  // 分界时间在店铺里改了
+  assert.equal(C.periodOf(T(10, 40), { am: '03:00', noon: '11:00', pm: '17:00' }), 'am');
+  // 设置乱了（午市比早市还早）就用默认
+  assert.equal(C.periodOf(T(10, 40), { am: '12:00', noon: '09:00', pm: '17:00' }), 'noon');
+  assert.equal(C.validPeriods(P), true);
+  assert.equal(C.validPeriods({ am: '12:00', noon: '09:00', pm: '17:00' }), false);
+  assert.equal(C.validPeriods({ am: '2:00', noon: '10:30', pm: '25:00' }), false);
+});
+
+test('一趟跨两个时段：按分界切开，6:00–14:30 = 早市 4.5 小时 + 午市 4 小时', () => {
+  assert.deepEqual(C.periodMinutes(T(6), T(14, 30), P), { am: 270, noon: 240, pm: 0 });
+  // 晚市摆过零点
+  assert.deepEqual(C.periodMinutes(T(17), T(1, 0, 14), P), { am: 0, noon: 0, pm: 480 });
+  // 从晚市一直摆到第二天早上（跨过 02:00）
+  assert.deepEqual(C.periodMinutes(T(23), T(3, 0, 14), P), { am: 60, noon: 0, pm: 180 });
+  assert.deepEqual(C.periodMinutes(T(6), T(6), P), { am: 0, noon: 0, pm: 0 });
+});
+
+test('一天出摊两趟：6:00–14:30、17:00–21:00，出摊时长 12.5 小时，时薪按 12.5 小时算', () => {
+  const trip = (id, s, e) => ({ id, type: 'trip', date: '2026-12-13', startTs: s, endTs: e });
+  const sale13 = (trip, at, qty) => ({ type: 'sale', date: '2026-12-13', session: C.periodOf(at, P), trip, ts: at,
+    skuId: 's_m', productId: 'p1', productName: '肉片汤', skuName: '中碗', qty, priceFen: 1300, costFen: 0 });
+  const st = Object.assign({}, settings, { periods: P, fixed: { am: {}, pm: {} } });
+  const records = [
+    trip('t1', T(6), T(14, 30)), trip('t2', T(17), T(21)),
+    sale13('t1', T(7), 50), sale13('t1', T(11), 50), sale13('t2', T(18), 50),
+    // 旧版手动填的小时数：这天有出摊、收摊时间，就不再用它
+    { type: 'hours', date: '2026-12-13', slot: 'am', hours: 3 }
+  ];
+  const d = C.summarizeDay(records, '2026-12-13', st);
+  assert.equal(d.hours, 12.5);
+  assert.equal(d.hoursFrom, 'trips');
+  assert.equal(d.operated, true);
+  assert.deepEqual(d.periodMin, { am: 270, noon: 240, pm: 240 });
+  assert.deepEqual(Object.keys(d.sessions).sort(), ['am', 'noon', 'pm']);   // 早市、午市、晚市各卖了 50 碗
+  assert.equal(d.sessions.noon.revenueFen, 65000);
+  const R = C.summarizeRange(records, st, '2026-12-13', '2026-12-13', { s_m: 0 });
+  assert.equal(R.totals.hours, 12.5);
+  assert.equal(R.totals.hourlyFen, Math.round(195000 / 12.5));    // 1950 ÷ 12.5 = 156 元/小时
+  assert.equal(R.sessions.noon.count, 1);
+  // 还没收的那趟：算到“现在”
+  const open = [trip('t1', T(6), null)];
+  assert.equal(C.summarizeDay(open, '2026-12-13', st, { now: T(9, 30) }).hours, 3.5);
+  assert.equal(C.summarizeDay(open, '2026-12-13', st).hours, null);
+  // 旧日子没有起止时间，继续用手动填的小时数
+  const old = C.summarizeDay([{ type: 'hours', date: '2026-12-01', slot: 'am', hours: 3 }], '2026-12-01', st);
+  assert.equal(old.hours, 3);
+  assert.equal(old.hoursFrom, 'typed');
+});
+
+test('出摊时长的写法、正在出的那一趟、忘了收摊', () => {
+  assert.equal(C.durText(200), '3 小时 20 分');
+  assert.equal(C.durText(45), '45 分');
+  assert.equal(C.durText(120), '2 小时');
+  assert.equal(C.tripMinutes({ startTs: T(6), endTs: null }, T(9, 20)), 200);
+  assert.equal(C.tripMinutes({ type: 'session' }, T(9)), 0);
+  const recs = [
+    { id: 'a', type: 'trip', date: '2026-12-13', startTs: T(6), endTs: T(14) },
+    { id: 'b', type: 'trip', date: '2026-12-13', startTs: T(17), endTs: null },
+    { id: 'c', type: 'trip', date: '2026-12-12', startTs: T(17, 0, 12), endTs: null, deleted: true }
+  ];
+  assert.equal(C.openTrip(recs).id, 'b');
+  assert.deepEqual(C.tripsOn(recs, '2026-12-13').map(t => t.id), ['a', 'b']);
+  const b = recs[1];
+  assert.equal(C.isStaleTrip(b, T(23), P), false);
+  assert.equal(C.isStaleTrip(b, T(1, 30, 14), P), false);   // 晚市摆过零点，还没到早市分界
+  assert.equal(C.isStaleTrip(b, T(2, 10, 14), P), true);    // 第二天早市都开始了还没收
+  assert.equal(C.isStaleTrip({ date: '2026-12-13', startTs: T(3) }, T(17, 30), P), true);   // 摆了 14 个多小时
+  assert.equal(C.isStaleTrip(recs[0], T(23, 0, 20), P), false);   // 收过摊的不算
+  // 忘了收摊：默认收摊时间 = 这一趟最后一笔记账的时间（补记的按补记的时间）
+  const more = [{ type: 'sale', trip: 'b', ts: T(19) }, { type: 'extra', trip: 'b', ts: T(22), at: T(20, 30) }, { type: 'sale', trip: 'a', ts: T(23) }];
+  assert.equal(C.lastTripTs(more, 'b'), T(20, 30));
+  assert.equal(C.lastTripTs(more, 'zzz'), null);
+  // 补记的时间落在哪一趟
+  assert.equal(C.tripAt(recs.slice(0, 2), T(8), T(20)).id, 'a');
+  assert.equal(C.tripAt(recs.slice(0, 2), T(15), T(20)).id, 'a');   // 14:00 收的比 17:00 出的近
+  assert.equal(C.tripAt(recs.slice(0, 2), T(16, 30), T(20)).id, 'b');
+  assert.equal(C.tripAt([], T(8), T(20)), null);
+  assert.equal(C.tsAt('2026-12-13', '06:05'), T(6, 5));
+  assert.equal(C.hhmm(T(6, 5)), '06:05');
+  assert.equal(C.localDate(T(6, 5)), '2026-12-13');
+});
+
+test('今天没出摊：出过摊的日子不算，出摊率和回本换算成日历天数', () => {
+  const day = (d) => '2026-12-' + String(d).padStart(2, '0');
+  const st = Object.assign({}, settings, { equipmentFen: 100000, fixed: { am: {}, pm: {} } });
+  const records = [];
+  // 12 月 1–7 日：出摊 7 天（每天卖 10 碗中碗，成本按 0 算，每天赚 130）
+  for (let d = 1; d <= 7; d++) records.push(rec(day(d), 'am', 10));
+  // 8–10 日下雨没出摊，11 日车坏了
+  for (let d = 8; d <= 10; d++) records.push({ type: 'rest', date: day(d), reason: 'rain', ts: d });
+  records.push({ type: 'rest', date: day(11), reason: 'car', ts: 11 });
+  // 7 日标了没出摊，但那天其实卖过，不算
+  records.push({ type: 'rest', date: day(7), reason: 'rest', ts: 99 });
+  // 删掉的标记不算
+  records.push({ type: 'rest', date: day(12), reason: 'sick', deleted: true });
+  const r = C.restDays(records, day(1), day(31));
+  assert.equal(r.count, 4);
+  assert.deepEqual(r.byReason, { rain: 3, car: 1 });
+  assert.equal(r.byDate[day(9)].reason, 'rain');
+  assert.equal(r.byDate[day(7)], undefined);
+  // 没出摊的日子不进摆摊的账
+  const R = C.summarizeRange(records, st, day(1), day(31), {});
+  assert.equal(R.days.length, 7);
+  assert.equal(R.totals.operatingDays, 7);
+  // 出摊率 = 7 ÷ (7 + 4) = 64%
+  const a = C.attendance(records, st, day(13), 30);
+  assert.equal(a.worked, 7);
+  assert.equal(a.rest, 4);
+  assert.equal(Math.round(a.rate * 100), 64);
+  // 回本：还差 1000 − 910 = 90 元，平均每天赚 130 → 再出摊 1 天；按出摊率 64% → 日历上大约 2 天
+  const p = C.payback(records, st, day(13), {});
+  assert.equal(p.daysLeft, 1);
+  assert.equal(p.calDaysLeft, 2);
+  // 记录少于 7 天时不换算
+  const few = records.filter(x => x.date <= day(4));
+  assert.equal(C.payback(few, Object.assign({}, st, { equipmentFen: 1000000 }), day(13), {}).calDaysLeft, null);
+});
+
+test('茶叶蛋按趟盘点：出摊时只填了带几个，收摊填了剩几个才算卖出', () => {
+  const egg = (left) => ({ type: 'stock', date: '2026-12-13', session: 'am', trip: 't1', skuId: 's_egg', productId: 'p2',
+    productName: '茶叶蛋', skuName: '默认', brought: 20, left, priceFen: 250, costFen: 0 });
+  assert.equal(C.stockSold(egg(null)), 0);
+  assert.equal(C.stockSold(egg(undefined)), 0);
+  assert.equal(C.stockSold(egg(5)), 15);
+  assert.equal(C.summarizeDay([egg(null)], '2026-12-13', settings).revenueFen, 0);
+  assert.equal(C.summarizeDay([egg(5)], '2026-12-13', settings).revenueFen, 3750);
+  // 旧版的盘点（没有 trip）照旧：没填剩几个就当剩 0
+  assert.equal(C.stockSold({ type: 'stock', brought: 10 }), 10);
+});

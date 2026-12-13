@@ -257,7 +257,7 @@ main { padding: 4px 16px 16px; max-width: 560px; margin: 0 auto; }
 /* ---------- 表单 ---------- */
 .field { margin-bottom: 12px; }
 .field label { display: block; font-size: 15px; color: var(--muted); margin-bottom: 4px; }
-input[type=text], input[type=number], input[inputmode], select {
+input[type=text], input[type=number], input[type=time], input[inputmode], input:not([type]), select {
   width: 100%; height: 52px; border-radius: 14px; border: 1px solid var(--line);
   background: var(--chip); padding: 0 14px; font-size: 19px;
 }
@@ -735,3 +735,142 @@ body.entry-open { overflow: hidden; }
 .cal-nav button[data-by="-1"] .ic, .cal-nav button[data-ly="-1"] .ic { transform: rotate(90deg); }
 .cal-nav button[data-by="1"] .ic, .cal-nav button[data-ly="1"] .ic { transform: rotate(-90deg); }
 .list-item .amt.loan { color: var(--muted); font-weight: 600; }
+
+/* ---------- v14：出摊、收摊、时段、地点、没出摊 ---------- */
+input[type=time] { appearance: none; -webkit-appearance: none; text-align: left; font-variant-numeric: tabular-nums; }
+/* 出摊状态条 */
+#stallBar { margin-bottom: 4px; }
+.stall-bar {
+  display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card);
+}
+.stall-bar.on { background: var(--red-soft); border-color: #f1c9c2; }
+.stall-bar.warn { background: var(--gold-soft); border-color: #f1dcae; color: #6b4413; }
+.stall-bar.rest { color: var(--ink); }
+.stall-bar.rest > .ic { color: var(--muted); }
+.sb-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.sb-l1 { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.sb-l1 b { font-size: 17px; color: var(--red); white-space: nowrap; }
+.sb-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); flex: none; animation: dot 1.6s ease-in-out infinite; }
+@keyframes dot { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .sb-dot { animation: none; } }
+.sb-place, .sb-time {
+  border: none; background: none; padding: 2px 0; display: flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%;
+  font-size: 15px; color: var(--ink); text-align: left;
+}
+.sb-place span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: underline; text-decoration-color: #e2b7af; text-underline-offset: 3px; }
+.sb-place .ic { color: var(--red); }
+.sb-time { font-size: 14px; color: var(--muted); }
+.sb-time b { color: var(--ink); margin-left: 2px; }
+.sb-sub { font-size: 14px; }
+.sb-close {
+  min-height: 52px; padding: 0 16px; flex: none; background: #fff; color: var(--red);
+  border: 1.5px solid var(--red); font-size: 17px;
+}
+.sb-btn { min-height: 46px; padding: 0 14px; flex: none; font-size: 15px; }
+.start-btn { margin-top: 0; font-size: 19px; }
+.rest-link { display: block; margin: 2px auto 0; color: var(--muted); font-weight: 400; text-decoration: underline; text-underline-offset: 3px; padding: 8px 16px; }
+#stallBar + #quickButtons .sell-head { margin-top: 12px; }
+
+/* 时段小标签：早市 / 午市 / 晚市（点了能改） */
+.per-tag {
+  border: none; border-radius: 6px; padding: 0 6px; margin-right: 4px; font-size: 12px; line-height: 20px; height: 22px;
+  background: var(--gold-soft); color: #8a5a12; font-weight: 700;
+}
+.per-tag.per-noon { background: #fdebd9; color: #a14b12; }
+.per-tag.per-pm { background: #ece7f6; color: #4f3a85; }
+.per-pick, .rest-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0 4px; }
+.rest-grid { grid-template-columns: repeat(2, 1fr); }
+.per-pick button, .rest-grid button {
+  min-height: 84px; border: 1px solid var(--line); background: var(--card); border-radius: 16px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 16px; padding: 8px 6px;
+}
+.per-pick button .ic, .rest-grid button .ic { color: var(--red); }
+.per-pick button.on, .rest-grid button.on { border: 2px solid var(--red); background: var(--red-soft); font-weight: 700; }
+.rest-grid button { min-height: 76px; }
+.rest-grid span { line-height: 1.3; text-align: center; }
+
+/* 开始出摊 / 收摊 / 改一趟 */
+.st-field { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.st-field label { flex: none; min-width: 72px; font-size: 16px; color: var(--muted); }
+.st-field input { flex: 1; min-width: 0; }
+.st-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.st-two .st-field { flex-direction: column; align-items: stretch; gap: 4px; }
+.st-two .st-field label { min-width: 0; }
+.st-still { height: 52px; display: flex; align-items: center; color: var(--red); font-weight: 700; }
+.st-label { font-size: 16px; color: var(--muted); margin: 4px 0 8px; }
+.place-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.place-grid button {
+  min-height: 48px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--chip);
+  display: flex; align-items: center; gap: 4px; font-size: 17px; max-width: 100%;
+}
+.place-grid button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.place-grid button .ic { color: var(--muted); flex: none; }
+.place-grid button.on { background: var(--red); border-color: var(--red); color: #fff; font-weight: 700; }
+.place-grid button.on .ic { color: #fff; }
+.place-grid button.add { background: none; border-style: dashed; color: var(--muted); }
+.new-place { display: flex; gap: 8px; margin: 0 0 12px; }
+.new-place input { flex: 1; min-width: 0; }
+.new-place .btn { min-height: 52px; flex: none; }
+.trip-sum { background: var(--chip); border-radius: 14px; padding: 6px 12px; margin-bottom: 10px; }
+.ts-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 44px; font-size: 16px; }
+.ts-line .ic { color: var(--muted); }
+.ts-sep { color: var(--muted); }
+.ts-end { display: flex; align-items: center; gap: 6px; }
+.ts-end input { width: 118px; height: 44px; font-size: 18px; padding: 0 10px; background: #fff; }
+.ts-items { margin: 10px 2px 4px; font-size: 16px; line-height: 1.7; }
+.trip-sum + .kv { margin-bottom: 4px; }
+
+/* 今日概况：出摊中收起成一行 */
+.board-head {
+  width: 100%; display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; padding: 12px 14px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); text-align: left; font-size: 15px;
+}
+.board-head .bh-t { font-weight: 700; font-size: 17px; flex: none; }
+.board-head .bh-line { flex: 1; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-head .bh-line b { color: var(--ink); }
+.board-head .bh-line b.up { color: var(--red); }
+.board-head .bh-line b.down { color: var(--green); }
+.board-head > .ic { flex: none; margin-left: auto; color: var(--muted); transition: transform .2s; }
+.board-head.open > .ic { transform: rotate(180deg); }
+.board-head.open { background: none; border-color: transparent; padding: 8px 4px; margin-bottom: 4px; }
+.trips-card { padding-bottom: 6px; }
+.trips-card .card-title { margin-bottom: 4px; }
+.trip-row {
+  width: 100%; display: flex; align-items: center; gap: 8px; min-height: 52px; border: none; border-top: 1px solid var(--line);
+  background: none; padding: 0; font-size: 15px; text-align: left;
+}
+.trip-row .tr-n { font-weight: 700; flex: none; }
+.trip-row .tr-t { flex: none; font-variant-numeric: tabular-nums; }
+.trip-row .tr-p { flex: 1; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trip-row .tr-d { flex: none; color: var(--muted); font-size: 14px; }
+.trip-row > .ic { flex: none; color: var(--muted); }
+
+/* 店铺：时段、地点 */
+.per-set { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.per-set span { flex: 1; display: flex; align-items: center; gap: 6px; font-size: 17px; }
+.per-set span .ic { color: var(--muted); }
+.per-set input { width: 150px; flex: none; }
+.pl-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.pl-row input { flex: 1; min-width: 0; height: 48px; font-size: 17px; }
+.pl-row .link-btn { flex: none; padding: 10px 6px; }
+.pl-row .x {
+  width: 40px; height: 40px; border-radius: 50%; border: none; flex: none;
+  background: var(--chip); color: var(--muted); display: flex; align-items: center; justify-content: center;
+}
+
+/* 账本日历：没出摊的日子 */
+.cal-d.rest { background: #f1ede8; color: var(--muted); }
+.cal-d.rest .v { display: flex; align-items: center; gap: 1px; font-weight: 700; color: #7c6d62; }
+button.cal-d.blank { cursor: pointer; }
+.board-head .tag-est { background: var(--gold-soft); color: #8a5a12; margin-left: 2px; }
+.cmp.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.cmp.three .cmp-col { padding: 10px 8px; }
+.cmp.three .cmp-h { font-size: 16px; gap: 3px; }
+.cmp.three .cmp-col div b { font-size: 16px; }
+.pay-cal { margin-top: 6px; font-size: 15px; color: var(--muted); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.pay-cal b { color: var(--ink); font-size: 17px; }
+.rest-show { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 18px 0 14px; font-size: 19px; }
+.rest-show .ic { color: var(--muted); }
+.dd-trips { margin-top: 4px; }
+.ts-end input { width: 140px; }

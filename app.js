@@ -8,7 +8,7 @@
   S.load();
 
   // 版本号：和 sw.js 里的 VERSION 一起改（calc.test.js 会检查两边一致）
-  var VERSION = 'v13';
+  var VERSION = 'v14';
   // 出错时记下来（跟着备份文件一起导出），家里人说“坏了”时能查到是哪里
   function logErr(msg, where) {
     S.logError({ ts: Date.now(), ver: VERSION, msg: String(msg || '').slice(0, 300), where: String(where || '').slice(0, 200), page: (state && state.page) || '' });
@@ -16,7 +16,8 @@
   window.addEventListener('error', function (e) { logErr(e.message, (e.filename || '').split('/').pop() + ':' + e.lineno); });
   window.addEventListener('unhandledrejection', function (e) { logErr(e.reason && (e.reason.message || e.reason), 'promise'); });
 
-  var SESSION_NAME = { am: '早市', pm: '晚市' };
+  var SESSION_NAME = { am: '早市', noon: '午市', pm: '晚市' };
+  var St = window.Stall;      // 出摊、收摊、地点、没出摊（stall.js）
   // 采购分类：[编号, 名字, 图标]
   var PURCHASE_CATS = [
     ['meat', '肉', 'meat'], ['noodle', '粉面', 'noodle'], ['gas', '燃气', 'fire'],
@@ -26,8 +27,9 @@
 
   var state = {
     page: 'today',
-    session: new Date().getHours() < 14 ? 'am' : 'pm',
     lastGoalReached: null,
+    boardOpen: null,       // 今日概况展开没有（null = 自动：出摊中收起，没出摊展开）
+    boardFor: null,        // 上面那个是在“出摊中 / 没出摊”哪种情况下点的
     openSales: false,      // “今天卖的”有没有展开
     openBuys: false,       // “今天买的”有没有展开
     openProd: null,        // 经营中台里展开的是哪个商品
@@ -45,6 +47,8 @@
   }
   function pad(n) { return n < 10 ? '0' + n : String(n); }
   function today() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  /** 今日页记的是哪天的账：正在出摊就是出摊那天（晚市摆过零点也算当天），否则是今天 */
+  function bizToday() { return St.bizDate(); }
   function hhmm(ts) { var d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
   function yuan(fen) { return (fen < 0 ? '-¥' + C.fmt(-fen) : '¥' + C.fmt(fen)); }
   function settings() { return S.get().settings; }
@@ -177,11 +181,12 @@
       '<div class="chips">' + [10, 20, 50, 100, 200].map(function (v) {
         return '<button data-add="' + v + '">+' + v + '</button>';
       }).join('') + '<button data-add="0">清空</button></div>' +
+      (opt.when ? St.whenChips() : '') +
       '<div class="inline2" style="margin-top:12px">' +
       '<button class="btn btn-ghost big" id="amtCancel">取消</button>' +
       '<button class="btn btn-red big" id="amtOk">记上</button></div>'
     );
-    var input = $('amtInput');
+    var input = $('amtInput'), getWhen = opt.when ? St.bindWhen() : null;
     setTimeout(function () { input.focus(); }, 50);
     $('sheet').querySelectorAll('[data-add]').forEach(function (b) {
       b.onclick = function () {
@@ -194,8 +199,8 @@
     $('amtOk').onclick = function () {
       var fen = C.toFen(input.value);
       if (isNaN(fen) || fen <= 0) { toast('请填一个大于 0 的金额'); return; }
+      if (opt.onSave(fen, getWhen ? getWhen() : null) === false) return;
       closeSheet();
-      opt.onSave(fen);
     };
   }
 
@@ -203,22 +208,25 @@
   //  今日页
   // =====================================================
   function renderToday() {
-    var d = new Date();
+    var bd = bizToday(), p = bd.split('-'), d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
     $('todayLabel').textContent = (d.getMonth() + 1) + '月' + d.getDate() + '日 周' + '日一二三四五六'.charAt(d.getDay());
     var ci = costInfo();
-    var day = C.summarizeDay(S.get().records, today(), settings(), { assumeSession: state.session, costBySku: ci.bySku });
+    var day = C.summarizeDay(S.get().records, bd, settings(), { costBySku: ci.bySku, now: Date.now() });
     renderBanner();
-    renderBoard(day, ci);
-    renderSessionSeg();
+    St.renderBar();
     renderQuick(day);
+    renderRecords();
+    renderBoard(day, ci);
     renderStock();
     renderPurchases();
-    renderRecords();
+    St.askStale(false);
   }
 
   // 首页顶上的备份提醒：晚上 6 点后今天记过账还没备份，或者 7 天没备份，就出来
   function renderBanner() {
     var box = $('backupBanner'), now = new Date(), td = today();
+    // 出摊中不出来，免得把卖货按钮挤下去；收摊后再提醒
+    if (St.current()) { box.hidden = true; box.innerHTML = ''; return; }
     var ts = S.get().lastBackupTs;
     var doneToday = ts && (function (d) {
       return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
@@ -313,8 +321,24 @@
           (g.type === 'bowls' ? '已卖 ' + g.done + ' ' + esc(mu) : '已赚 ' + yuan(Math.max(0, p.profitFen))) + '</span></div></button>';
       }
     }
-    $('board').innerHTML = html;
-    renderHours(day, p.profitFen, est);
+    // 今天出了哪几趟（点了能改时间、地点）+ 出摊时长和时薪
+    if (day.trips.length) {
+      var hrs = day.hours > 0 ? '共 ' + day.hours + ' 小时' + (p.profitFen > 0 ? ' · 时薪' + (est ? '约 ' : ' ') + '<b>' + yuan(Math.round(p.profitFen / day.hours)) + '</b>' : '') : '';
+      html += '<div class="card trips-card"><div class="card-title">' + I.svg('clock', 20) + '今天出摊' +
+        tip('点「开始出摊」「收摊」自动记时间，出摊时长 = 每一趟的收摊时间 − 出摊时间，加起来。时薪 = 今天赚的 ÷ 出摊时长。点某一趟可以改时间和地点。') +
+        '<small>' + hrs + '</small></div>' + St.tripRows(day.trips) + '</div>';
+    }
+
+    // 今日概况：出摊中默认收起成一行，让卖货按钮留在第一屏；没出摊时默认展开
+    var onTrip = !!St.current();
+    if (state.boardFor !== onTrip) { state.boardOpen = null; state.boardFor = onTrip; }
+    var open = state.boardOpen === null ? !onTrip : state.boardOpen;
+    var line = (loss ? '今天暂时亏 ' : '今天赚了 ') + '<b class="' + (loss ? 'down' : 'up') + '">' + yuan(Math.abs(p.profitFen)) + '</b>' + (est ? '<span class="tag-est">估</span>' : '') +
+      ' · 已卖 ' + day.mainBowls + ' ' + esc(mu) +
+      (g ? ' · ' + (g.reached ? '目标达成' : '目标完成 ' + Math.round(g.ratio * 100) + '%') : '');
+    $('board').innerHTML = '<button type="button" class="board-head' + (open ? ' open' : '') + '" data-board="1" aria-expanded="' + open + '">' +
+      '<span class="bh-t">今日概况</span>' + (open ? '' : '<span class="bh-line">' + line + '</span>') + I.svg('down', 20) + '</button>' +
+      (open ? '<div class="board-body">' + html + '</div>' : '');
 
     // 庆祝：从“没达成”变成“达成”的那一刻
     if (justReached) { confetti(); buzz(); }
@@ -323,12 +347,20 @@
 
   // ----- 改目标 -----
   $('board').addEventListener('click', function (e) {
+    if (e.target.closest('[data-board]')) {
+      var onTrip = !!St.current();
+      var open = state.boardOpen === null ? !onTrip : state.boardOpen;
+      state.boardOpen = !open; state.boardFor = onTrip;
+      renderToday(); return;
+    }
+    var tr = e.target.closest('[data-trip]');
+    if (tr) { St.editTrip(tr.dataset.trip); return; }
     if (e.target.closest('[data-goal]')) openGoalSheet();
   });
 
   function openGoalSheet() {
     var st = settings();
-    var day = C.summarizeDay(S.get().records, today(), st, { assumeSession: state.session });
+    var day = C.summarizeDay(S.get().records, bizToday(), st);
     var cur = day.goal || st.goal || { type: 'profit' };
     var g = { type: cur.type || 'profit', profitFen: cur.profitFen || 0, bowls: cur.bowls || 0 };
     var everyday = false;
@@ -369,16 +401,16 @@
       $('goalEveryday').onclick = function () { everyday = !everyday; draw(); };
       $('goalCancel').onclick = closeSheet;
       if ($('goalReset')) $('goalReset').onclick = function () {
-        S.get().records.forEach(function (r) { if (!r.deleted && r.type === 'goal' && r.date === today()) S.remove(r.id); });
+        S.get().records.forEach(function (r) { if (!r.deleted && r.type === 'goal' && r.date === bizToday()) S.remove(r.id); });
         closeSheet(); toast('已用回每日目标'); renderToday();
       };
       $('goalOk').onclick = function () {
         if ((isB && !(g.bowls > 0)) || (!isB && !(g.profitFen > 0))) { toast('请填一个大于 0 的目标'); return; }
         if (everyday) { st.goal = { type: g.type, profitFen: g.profitFen, bowls: g.bowls }; S.save(); }
         // 今天也记一条，盖掉之前“只限今天”的目标
-        S.add({ type: 'goal', date: today(), goalType: g.type, profitFen: g.profitFen, bowls: g.bowls });
+        S.add({ type: 'goal', date: bizToday(), goalType: g.type, profitFen: g.profitFen, bowls: g.bowls });
         if (everyday) S.get().records.forEach(function (r) {
-          if (!r.deleted && r.type === 'goal' && r.date === today()) S.remove(r.id);
+          if (!r.deleted && r.type === 'goal' && r.date === bizToday()) S.remove(r.id);
         });
         closeSheet();
         toast(everyday ? '已设为每天的目标' : '今天的目标已更新');
@@ -410,17 +442,6 @@
     return m ? m.product.name : '';
   }
 
-  function renderSessionSeg() {
-    $('sessionSeg').querySelectorAll('button').forEach(function (b) {
-      b.classList.toggle('on', b.dataset.s === state.session);
-    });
-  }
-  $('sessionSeg').addEventListener('click', function (e) {
-    var b = e.target.closest('button'); if (!b) return;
-    state.session = b.dataset.s;
-    state.lastGoalReached = null;
-    renderToday();
-  });
 
   /** 卖货方块：上面是规格图标和名字，下面是 +1 和已卖几份。碗按价格从便宜到贵画小、中、大 */
   function skuTile(p, s, day, rank, n) {
@@ -497,33 +518,45 @@
     };
   }
 
-  function addSale(product, sku, qty) {
-    S.add({
-      type: 'sale', date: today(), session: state.session,
-      productId: product.id, productName: product.name, skuId: sku.id, skuName: sku.name,
+  /**
+   * 记一笔卖货。when：什么时候卖的（默认现在）；kind = 'tap' 是点 +1（没出摊会自动开始一趟）。
+   * 返回 stall.js 算出来的信息（有没有自动开始出摊）；时间选错了返回 null。
+   */
+  function addSale(product, sku, qty, when, kind) {
+    var f = St.saleFields(when, kind);
+    if (f.error) { toast(f.error); return null; }
+    S.add(Object.assign({
+      type: 'sale', productId: product.id, productName: product.name, skuId: sku.id, skuName: sku.name,
       qty: qty, priceFen: sku.priceFen, costFen: costInfo().bySku[sku.id] || 0
-    });
+    }, f.fields));
     buzz();
     renderToday();
+    return f;
   }
 
   $('quickButtons').addEventListener('click', function (e) {
     if (e.target.closest('#btnPrices')) { openPriceSheet(); return; }
     var b = e.target.closest('.sku-tile'); if (!b) return;
     var f = C.findSku(settings(), b.dataset.sku); if (!f) return;
-    addSale(f.product, f.sku, 1);
+    var res = addSale(f.product, f.sku, 1, null, 'tap');
     var nb = $('quickButtons').querySelector('[data-sku="' + f.sku.id + '"]');
     if (nb) nb.classList.add('bump');
-    toast('+1 ' + label(f.product, f.sku));
+    if (res && res.auto) St.autoToast(res.trip, '+1 ' + label(f.product, f.sku));
+    else toast('+1 ' + label(f.product, f.sku));
   });
 
   $('btnExtra').addEventListener('click', function () {
     openAmountSheet({
-      title: '直接登记营业额（' + SESSION_NAME[state.session] + '）',
+      title: '直接登记营业额',
       hint: '忘了点、或者卖了别的，直接填金额，会加进今天的营业额。',
-      onSave: function (fen) {
-        S.add({ type: 'extra', date: today(), session: state.session, amountFen: fen });
-        toast('已登记营业额 ' + yuan(fen)); renderToday();
+      when: true,
+      onSave: function (fen, when) {
+        var f = St.saleFields(when, 'extra');
+        if (f.error) { toast(f.error); return false; }
+        S.add(Object.assign({ type: 'extra', amountFen: fen }, f.fields));
+        renderToday();
+        if (f.auto) St.autoToast(f.trip, '已登记营业额 ' + yuan(fen));
+        else toast('已登记营业额 ' + yuan(fen) + St.whenText(when));
       }
     });
   });
@@ -566,7 +599,7 @@
     var sel = { qty: 2, p: products[pIndex], s: null };
 
     openSheet(
-      '<h3>一次记好几份（' + SESSION_NAME[state.session] + '）</h3>' +
+      '<h3>一次记好几份</h3>' +
       '<div class="wheels">' +
       '<div class="wheel-col"><div class="wl">数量</div><div class="wheel" id="wQty"></div></div>' +
       '<div class="wheel-col"><div class="wl">商品</div><div class="wheel" id="wProd"></div></div>' +
@@ -574,10 +607,12 @@
       '<div class="wheel-frame"></div></div>' +
       '<div class="field" style="margin-top:12px"><label>或者直接输入数量</label>' +
       '<input id="qtyInput" inputmode="numeric" placeholder="例如 12" autocomplete="off"></div>' +
+      St.whenChips() +
       '<button class="btn btn-red big wide" id="batchOk"></button>' +
       '<button class="btn btn-ghost big wide" id="batchCancel">取消</button>'
     );
 
+    var getWhen = St.bindWhen();
     var qtyItems = []; for (var i = 1; i <= 99; i++) qtyItems.push(String(i));
     function refreshBtn() {
       if (!sel.s || !$('batchOk')) return;
@@ -608,43 +643,53 @@
     $('batchOk').onclick = function () {
       var typed = parseInt($('qtyInput').value, 10);
       if (typed > 0) sel.qty = typed;
+      var when = getWhen();
+      var res = addSale(sel.p, sel.s, sel.qty, when, 'batch');
+      if (!res) return;
       closeSheet();
-      addSale(sel.p, sel.s, sel.qty);
-      toast('已记上 ' + sel.qty + ' ' + (sel.p.unit || '份') + ' ' + label(sel.p, sel.s));
+      var msg = '已记上 ' + sel.qty + ' ' + (sel.p.unit || '份') + ' ' + label(sel.p, sel.s);
+      if (res.auto) St.autoToast(res.trip, msg); else toast(msg + St.whenText(when));
     };
   });
 
-  // ----- 收摊盘点（茶叶蛋这类） -----
+  // ----- 收摊盘点（茶叶蛋这类）：每一趟分开填 -----
+  function stockTrip() {
+    var trips = C.tripsOn(S.get().records, bizToday());
+    return { trip: St.current() || trips[trips.length - 1] || null, n: trips.length };
+  }
   function renderStock() {
     var list = skusOf('stock');
-    var card = $('stockCard');
-    if (!list.length) { card.hidden = true; return; }
+    var card = $('stockCard'), tt = stockTrip(), t = tt.trip;
+    if (!list.length || !t) { card.hidden = true; return; }   // 还没出摊：开始出摊时就能填带了几个
     card.hidden = false;
+    var no = C.tripsOn(S.get().records, t.date).map(function (x) { return x.id; }).indexOf(t.id) + 1;
     var html = '<div class="card-title">' + I.svg('egg', 20) + '收摊盘点' +
-      tip('出摊时填带了几个，收摊时填剩几个，自动算卖了多少。早市、晚市分开填。') + '<small>' + SESSION_NAME[state.session] + '</small></div>';
+      tip('出摊时填带了几个，收摊时填剩几个，自动算卖了多少。每一趟分开填。') + (tt.n > 1 ? '<small>第 ' + no + ' 趟</small>' : '') + '</div>';
     list.forEach(function (x) {
-      var r = S.getStock(today(), state.session, x.sku.id);
-      var brought = r ? r.brought : '', left = r ? r.left : '';
-      var sold = r ? Math.max(0, r.brought - r.left) : 0;
-      html += '<div class="stock-row"><b>' + esc(label(x.product, x.sku)) + '</b> <span class="muted">' + yuan(x.sku.priceFen) + '/个</span>' +
+      var r = S.getTripStock(t.id, x.sku.id);
+      var brought = r && r.brought ? r.brought : '';
+      var noLeft = !r || r.left === null || r.left === undefined;
+      var left = noLeft ? '' : r.left;
+      var sold = r ? C.stockSold(r) : 0, u = x.product.unit || '个';
+      html += '<div class="stock-row"><b>' + esc(label(x.product, x.sku)) + '</b> <span class="muted">' + yuan(x.sku.priceFen) + '/' + esc(u) + '</span>' +
         '<div class="stock-inputs">' +
-        '<div><label for="sb_' + x.sku.id + '">带了几个</label><input id="sb_' + x.sku.id + '" inputmode="numeric" data-stock="' + x.sku.id + '" data-f="brought" value="' + (brought === '' ? '' : brought) + '"></div>' +
-        '<div><label for="sl_' + x.sku.id + '">剩下几个</label><input id="sl_' + x.sku.id + '" inputmode="numeric" data-stock="' + x.sku.id + '" data-f="left" value="' + (left === '' ? '' : left) + '"></div>' +
-        '</div><div style="margin-top:6px">卖了 <b>' + sold + '</b> 个 = <b>' + yuan(sold * x.sku.priceFen) + '</b>' +
-        (r && r.left > r.brought ? ' <span style="color:var(--red)">剩下的比带的还多？检查一下</span>' : '') + '</div></div>';
+        '<div><label for="sb_' + x.sku.id + '">带了几' + esc(u) + '</label><input id="sb_' + x.sku.id + '" inputmode="numeric" data-stock="' + x.sku.id + '" data-f="brought" value="' + brought + '"></div>' +
+        '<div><label for="sl_' + x.sku.id + '">剩下几' + esc(u) + '</label><input id="sl_' + x.sku.id + '" inputmode="numeric" data-stock="' + x.sku.id + '" data-f="left" value="' + left + '"></div>' +
+        '</div><div style="margin-top:6px">' +
+        (brought && noLeft ? '<span class="muted">收摊时填剩几' + esc(u) + '，就算出卖了多少</span>'
+          : '卖了 <b>' + sold + '</b> ' + esc(u) + ' = <b>' + yuan(sold * x.sku.priceFen) + '</b>') +
+        (r && !noLeft && r.left > r.brought ? ' <span style="color:var(--red)">剩下的比带的还多？检查一下</span>' : '') + '</div></div>';
     });
     card.innerHTML = html;
   }
   $('stockCard').addEventListener('change', function (e) {
     var inp = e.target.closest('[data-stock]'); if (!inp) return;
-    var f = C.findSku(settings(), inp.dataset.stock); if (!f) return;
+    var f = C.findSku(settings(), inp.dataset.stock), t = stockTrip().trip; if (!f || !t) return;
     var row = inp.closest('.stock-row');
-    var b = parseInt(row.querySelector('[data-f=brought]').value, 10) || 0;
-    var l = parseInt(row.querySelector('[data-f=left]').value, 10) || 0;
-    S.setStock(today(), state.session, {
-      skuId: f.sku.id, productId: f.product.id, productName: f.product.name, skuName: f.sku.name,
-      brought: b, left: l, priceFen: f.sku.priceFen, costFen: costInfo().bySku[f.sku.id] || 0
-    });
+    var bv = row.querySelector('[data-f=brought]').value.trim(), lv = row.querySelector('[data-f=left]').value.trim();
+    S.setTripStock(t, C.periodOf(t.startTs, settings().periods), St.stockInfo({ product: f.product, sku: f.sku }, {
+      brought: parseInt(bv, 10) || 0, left: lv === '' ? null : (parseInt(lv, 10) || 0)
+    }));
     renderToday();
   });
 
@@ -709,7 +754,7 @@
       if (isNaN(fen) || fen <= 0) { toast('请填一个大于 0 的金额'); return; }
       var pr = st.products.filter(function (p) { return p.id === forPid; })[0];
       var once = forPid === '__once';
-      S.add({ type: 'purchase', date: today(), category: cat, amountFen: fen, note: n,
+      S.add({ type: 'purchase', date: bizToday(), category: cat, amountFen: fen, note: n,
               productId: pr ? pr.id : '', productName: pr ? pr.name : '', oneTime: once });
       closeSheet();
       toast('已记：' + name + (n ? '·' + n : '') + ' ' + yuan(fen) + (once ? '（一次性）' : ''));
@@ -740,7 +785,7 @@
   function delBtn(id) { return '<button class="x" data-del="' + id + '" aria-label="删除">' + I.svg('x', 18) + '</button>'; }
 
   function renderPurchases() {
-    var list = S.get().records.filter(function (r) { return !r.deleted && r.type === 'purchase' && r.date === today(); }).reverse();
+    var list = S.get().records.filter(function (r) { return !r.deleted && r.type === 'purchase' && r.date === bizToday(); }).reverse();
     var box = $('purchaseList');
     if (!list.length) { box.innerHTML = '<div class="empty" style="padding:14px 0">今天还没记。买了肉、粉这些，点上面的图标记一笔。</div>'; return; }
     var total = 0, once = 0;
@@ -765,14 +810,15 @@
   }
   function renderRecords() {
     var list = S.get().records.filter(function (r) {
-      return !r.deleted && r.date === today() && (r.type === 'sale' || r.type === 'extra');
-    }).reverse();
+      return !r.deleted && r.date === bizToday() && (r.type === 'sale' || r.type === 'extra');
+    }).sort(function (a, b) { return (b.at || b.ts || 0) - (a.at || a.ts || 0); });
     var box = $('recordList');
     if (!list.length) { box.innerHTML = '<div class="empty" style="padding:14px 0">还没开张，点上面的红按钮记第一笔。</div>'; return; }
     var items = list.map(function (r) {
       var amt = r.type === 'sale' ? r.qty * r.priceFen : r.amountFen;
+      // 时段小标签（点了能改）+ 几点卖的；补记时只选了时段的，写“补记”
       return '<div class="list-item"><div class="li-main"><span class="li-t">' + esc(describe(r)) + '</span>' +
-        '<span class="li-s">' + I.svg(r.session === 'am' ? 'sun' : 'moon', 13, 2.2) + SESSION_NAME[r.session] + ' ' + hhmm(r.ts) + '</span></div>' +
+        '<span class="li-s">' + St.periodTag(r) + (r.noTime ? '补记' : hhmm(r.at || r.ts)) + '</span></div>' +
         '<span class="amt">' + yuan(amt) + '</span>' + delBtn(r.id) + '</div>';
     });
     box.innerHTML = '<div class="list-head"><b>今天卖的</b><span>共 ' + list.length + ' 笔</span></div>' +
@@ -826,16 +872,6 @@
     afterHours(inp.closest('.hrs'));
   });
 
-  function renderHours(day, profitFen, est) {
-    var right = '';
-    if (day.hours > 0) {
-      right = '共 ' + day.hours + ' 小时' + (profitFen > 0 ? ' · 时薪' + (est ? '约 ' : ' ') + '<b>' + yuan(Math.round(profitFen / day.hours)) + '</b>' : '');
-    }
-    $('hoursCard').innerHTML = '<div class="card-title">' + I.svg('clock', 20) + '出摊时长' +
-      tip('每一场从出摊到收摊摆了几个小时，按 + 一下加半小时，也可以直接填。', '填了就自动算时薪：今天赚的 ÷ 小时数。记得久了，能看出哪天、哪一场最划算，好安排出摊和休息。') +
-      '<small>' + right + '</small></div>' + hoursRows(today());
-  }
-
   // 删除（卖的和买的共用）：不弹确认框，直接删，底部提示“已删除 xxx”后自动淡出
   document.getElementById('page-today').addEventListener('click', function (e) {
     var f = e.target.closest('[data-fold]');
@@ -844,14 +880,23 @@
       else { state.openBuys = !state.openBuys; renderPurchases(); }
       return;
     }
+    var pt = e.target.closest('[data-per]');
+    if (pt) { St.openPeriod(pt.dataset.per); return; }
     var b = e.target.closest('[data-del]'); if (!b) return;
     var r = S.get().records.find(function (x) { return x.id === b.dataset.del; });
     if (!r) return;
     var text = r.type === 'purchase' ? purchaseText(r) + ' ' + yuan(r.amountFen)
       : r.type === 'extra' ? '登记营业额 ' + yuan(r.amountFen) : describe(r);
     S.remove(r.id);
+    var gone = [r.id];
+    // 点 +1 自动开始的那一趟，删到一笔都不剩了（多半是点错了），这一趟也一起删掉
+    if (r.trip) {
+      var t = S.get().records.find(function (x) { return x.id === r.trip; });
+      var rest = S.get().records.some(function (x) { return !x.deleted && x.trip === r.trip && x.type !== 'trip'; });
+      if (t && t.auto && !t.endTs && !t.deleted && !rest) { S.remove(t.id); gone.push(t.id); }
+    }
     toast('已删除 ' + text, 5000, { label: '撤销', fn: function () {
-      S.restore(r.id); renderToday(); toast('已找回 ' + text);
+      gone.forEach(function (id) { S.restore(id); }); renderToday(); toast('已找回 ' + text);
     } });
     renderToday();
   });
@@ -1035,6 +1080,9 @@
       html += '</div>';
     });
     html += '<button class="btn btn-ghost wide" data-act="padd">' + I.svg('plus', 20) + '添加商品</button></div>';
+
+    // 早市、午市、晚市的分界时间；出摊地点（stall.js）
+    html += St.shopHtml();
 
     // 开张投入
     html += '<div class="card"><div class="card-title">' + I.svg('store', 20) + '开张投入' +
@@ -1245,7 +1293,7 @@
 
   // 给账本页（ledger.js）用的工具
   window.App = {
-    $: $, esc: esc, yuan: yuan, today: today, settings: settings, toast: toast, hhmm: hhmm,
+    $: $, esc: esc, yuan: yuan, today: today, bizToday: bizToday, settings: settings, toast: toast, hhmm: hhmm, SESSION_NAME: SESSION_NAME,
     costInfo: costInfo, catName: catName, openSheet: openSheet, closeSheet: closeSheet, purchaseText: purchaseText, unitOfProduct: unitOfProduct,
     mainUnit: mainUnit, tip: tip, hoursRows: hoursRows, ic: I.svg, mascot: I.mascot, TIP_SHORT: TIP_SHORT, needBackup: needBackup, daysSinceBackup: daysSinceBackup,
     show: function (p) { show(p); }, page: function () { return state.page; },

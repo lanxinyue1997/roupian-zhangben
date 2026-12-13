@@ -43,7 +43,9 @@
         },
         equipmentFen: 600000,
         costWindowDays: 14,      // 实测成本看最近几天的账
-        goal: { type: 'profit', profitFen: 0, bowls: 0 }
+        goal: { type: 'profit', profitFen: 0, bowls: 0 },
+        periods: { am: '02:00', noon: '10:30', pm: '16:00' },   // 早市、午市、晚市从几点开始
+        places: []               // 出摊地点 [{ id, name, usedTs }]
       },
       records: []
     };
@@ -66,6 +68,9 @@
       if (!p.unit) p.unit = p.id === mainPid ? '碗' : (p.mode === 'stock' ? '个' : '份');
     });
     if (d.settings.costWindowDays === undefined) d.settings.costWindowDays = 14;
+    // v14：按时间自动分早市、午市、晚市；出摊地点
+    if (!d.settings.periods) d.settings.periods = { am: '02:00', noon: '10:30', pm: '16:00' };
+    if (!Array.isArray(d.settings.places)) d.settings.places = [];
     // 第四版起不再用“每次出摊的固定开销”：燃气、摊位费都在首页记采购，自动分摊进单份成本
     if (!d.settings.fixedRemoved) {
       d.settings.fixed = { am: { gasFen: 0, stallFen: 0, miscFen: 0 }, pm: { gasFen: 0, stallFen: 0, miscFen: 0 } };
@@ -90,8 +95,9 @@
   }
 
   // 某天某场第一次记账时，记一条“出摊”记录，把当时的固定开销存下来
+  // v14 起：记在某一趟里的（有 trip），不再需要这条“出摊”记录
   function ensureSession(rec) {
-    if (!rec.session || rec.type === 'session') return;
+    if (!rec.session || rec.type === 'session' || rec.trip) return;
     var exists = data.records.some(function (r) {
       return !r.deleted && r.type === 'session' && r.date === rec.date && r.session === rec.session;
     });
@@ -120,6 +126,18 @@
     delete r.deletedTs;
     r.changedTs = Date.now();
     ensureSession(r);
+    save();
+    return r;
+  }
+
+  /** 改一条记录（改出摊时间、改时段……）：记下改动时间，几部手机合并时以最后改的为准 */
+  function update(id, patch) {
+    var r = data.records.find(function (x) { return x.id === id; });
+    if (!r) return null;
+    Object.keys(patch).forEach(function (k) {
+      if (patch[k] === undefined) delete r[k]; else r[k] = patch[k];
+    });
+    r.changedTs = Date.now();
     save();
     return r;
   }
@@ -177,7 +195,24 @@
 
   function getStock(date, session, skuId) {
     return data.records.find(function (x) {
-      return !x.deleted && x.type === 'stock' && x.date === date && x.session === session && x.skuId === skuId;
+      return !x.deleted && x.type === 'stock' && x.date === date && x.session === session && x.skuId === skuId && !x.trip;
+    });
+  }
+
+  /** v14：茶叶蛋盘点按趟记，同一趟同一规格只留一条 */
+  function setTripStock(trip, session, info) {
+    var r = getTripStock(trip.id, info.skuId);
+    if (r) {
+      ['brought', 'left', 'priceFen', 'costFen'].forEach(function (k) { if (info[k] !== undefined) r[k] = info[k]; });
+      r.changedTs = Date.now();
+      save();
+      return r;
+    }
+    return add(Object.assign({ type: 'stock', date: trip.date, session: session, trip: trip.id }, info));
+  }
+  function getTripStock(tripId, skuId) {
+    return data.records.find(function (x) {
+      return !x.deleted && x.type === 'stock' && x.trip === tripId && x.skuId === skuId;
     });
   }
 
@@ -235,6 +270,11 @@
     }
     var m = mergeRecords(data.records, obj.records);
     data.records = m.records;
+    // 别的手机上新加的出摊地点，也加进这部手机的地点列表（同一个编号的不重复加）
+    var mine = data.settings.places || (data.settings.places = []);
+    ((obj.settings && obj.settings.places) || []).forEach(function (p) {
+      if (p && p.id && !mine.some(function (x) { return x.id === p.id; })) mine.push({ id: p.id, name: p.name, usedTs: p.usedTs || 0 });
+    });
     save();
     return m;
   }
@@ -251,6 +291,7 @@
     exportText: exportText, markBackup: markBackup, parseBackup: parseBackup, mergeRecords: mergeRecords, importBackup: importBackup,
     load: load, save: save, uid: uid, defaultSku: defaultSku,
     get: function () { return data; },
-    add: add, remove: remove, restore: restore, logError: logError, undoLast: undoLast, setStock: setStock, getStock: getStock
+    add: add, update: update, remove: remove, restore: restore, logError: logError, undoLast: undoLast, setStock: setStock, getStock: getStock,
+    setTripStock: setTripStock, getTripStock: getTripStock
   };
 })(this);

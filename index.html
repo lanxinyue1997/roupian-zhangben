@@ -23,35 +23,30 @@
   <main>
     <!-- ========== 今日 ========== -->
     <section class="page" id="page-today">
-      <!-- 晚上收摊 / 很久没备份时的提醒 -->
+      <!-- 收摊后 / 很久没备份时的提醒（出摊中不出来） -->
       <div class="banner" id="backupBanner" hidden></div>
 
-      <!-- 看板：今天赚了多少 + 各商品卖了多少 + 目标 -->
-      <div id="board"></div>
+      <!-- 1. 出摊状态：出摊中 · 地点 · 出摊多久 ·「收摊」；没出摊时是「开始出摊」 -->
+      <div id="stallBar"></div>
 
-      <!-- 早市 / 晚市 -->
-      <div class="seg" id="sessionSeg">
-        <button data-s="am"><i data-icon="sun"></i>早市</button>
-        <button data-s="pm"><i data-icon="moon"></i>晚市</button>
-      </div>
-
-      <!-- 卖一份，点一下 -->
+      <!-- 2. 卖一份，点一下 -->
       <div id="quickButtons"></div>
+      <!-- 3. 一次记好几份 / 直接登记营业额 -->
       <div class="row2">
         <button class="btn btn-ghost" id="btnBatch"><i data-icon="stack"></i>一次记好几份</button>
         <button class="btn btn-ghost" id="btnExtra"><i data-icon="pen"></i>直接登记营业额</button>
       </div>
 
-      <!-- 今天卖的（最近 3 条，其余折叠） -->
+      <!-- 4. 今天卖的（最近 3 条，其余折叠） -->
       <div class="card list-card" id="recordList"></div>
 
-      <!-- 出摊时长 → 时薪 -->
-      <div class="card" id="hoursCard"></div>
+      <!-- 5. 今日概况：赚了多少 + 各商品卖了多少 + 目标 + 今天出了几趟（出摊中收起成一行） -->
+      <div id="board"></div>
 
-      <!-- 收摊盘点 -->
+      <!-- 6. 收摊盘点（茶叶蛋这类，按趟填） -->
       <div class="card" id="stockCard"></div>
 
-      <!-- 今天买东西 -->
+      <!-- 7. 今天买东西 -->
       <div class="sec"><span>今天买东西</span><small>点一下记一笔</small></div>
       <div class="card cats" id="purchaseButtons"></div>
       <div class="card list-card" id="purchaseList"></div>
@@ -87,6 +82,7 @@
   <script src="calc.js"></script>
   <script src="store.js"></script>
   <script src="icons.js"></script>
+  <script src="stall.js"></script>
   <script src="app.js"></script>
   <script src="ledger.js"></script>
   <script src="life.js"></script>
