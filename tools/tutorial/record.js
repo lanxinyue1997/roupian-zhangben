@@ -17,8 +17,8 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
 
 (async () => {
   fs.rmSync(OUT + 'frames', { recursive: true, force: true }); fs.mkdirSync(OUT + 'frames');
-  const b = await chromium.launch();
-  const ctx = await b.newContext({ viewport: { width: 540, height: 960 }, deviceScaleFactor: 2, acceptDownloads: true });
+  const b = await chromium.launch({ args: ['--lang=zh-CN'] });   // 时间框显示 14:30，不是 02:30 PM
+  const ctx = await b.newContext({ viewport: { width: 540, height: 960 }, deviceScaleFactor: 2, acceptDownloads: true, locale: 'zh-CN' });
   const page = await ctx.newPage();
   page.on('pageerror', e => console.log('PAGEERR', e.message));
   await page.clock.install({ time: new Date('2026-12-08T10:20:00') });

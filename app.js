@@ -323,7 +323,10 @@
     }
     // 今天出了哪几趟（点了能改时间、地点）+ 出摊时长和时薪
     if (day.trips.length) {
-      var hrs = day.hours > 0 ? '共 ' + day.hours + ' 小时' + (p.profitFen > 0 ? ' · 时薪' + (est ? '约 ' : ' ') + '<b>' + yuan(Math.round(p.profitFen / day.hours)) + '</b>' : '') : '';
+      // 不到 1 小时写“共 20 分”；不到半小时不算时薪（刚出摊几分钟，除出来的数没意义）
+      var mins = day.trips.reduce(function (n, t) { return n + C.tripMinutes(t, Date.now()); }, 0);
+      var hrs = day.hours > 0 ? '共 ' + (day.hours < 1 ? Math.round(mins) + ' 分钟' : day.hours + ' 小时') +
+        (p.profitFen > 0 && day.hours >= 0.5 ? ' · 时薪' + (est ? '约 ' : ' ') + '<b>' + yuan(Math.round(p.profitFen / day.hours)) + '</b>' : '') : '';
       html += '<div class="card trips-card"><div class="card-title">' + I.svg('clock', 20) + '今天出摊' +
         tip('点「开始出摊」「收摊」自动记时间，出摊时长 = 每一趟的收摊时间 − 出摊时间，加起来。时薪 = 今天赚的 ÷ 出摊时长。点某一趟可以改时间和地点。') +
         '<small>' + hrs + '</small></div>' + St.tripRows(day.trips) + '</div>';

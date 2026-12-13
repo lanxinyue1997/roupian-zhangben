@@ -96,8 +96,8 @@
         return St.restText({ reason: k }) + ' ' + rd.byReason[k] + ' 天';
       }).join('，') + '。') : '') +
       kv('日均', t.avgBowls + ' ' + esc(A.mainUnit())) +
-      kv('时薪', t.hourlyFen === null ? '—' : yuan(t.hourlyFen),
-        tip(t.hourlyFen === null ? '在「今日」点「开始出摊」「收摊」，就自动算出摊时长和时薪。' : '按有出摊时长的 ' + t.hours + ' 小时算：经营利润 ÷ 小时数。出摊时长按每一趟的出摊、收摊时间算；以前手动填的小时数也算进去。')) +
+      kv('时薪', t.hourlyFen === null || t.hours < 0.5 ? '—' : yuan(t.hourlyFen),
+        tip(t.hourlyFen === null || t.hours < 0.5 ? '在「今日」点「开始出摊」「收摊」，就自动算出摊时长和时薪。' : '按有出摊时长的 ' + t.hours + ' 小时算：经营利润 ÷ 小时数。出摊时长按每一趟的出摊、收摊时间算；以前手动填的小时数也算进去。')) +
       '</div></div>';
   }
   function kv(k, v, extra) {
@@ -284,12 +284,15 @@
     }
 
     // 出摊时长 → 时薪：点过「开始出摊 / 收摊」的按每一趟算（点某一趟能改时间、地点）；以前的日子还是手动填小时数
-    if (d.trips.length) html += '<div class="dd-sub">出摊' + (d.hours > 0 ? ' · 共 ' + d.hours + ' 小时' : '') + '</div><div class="dd-trips">' + St.tripRows(d.trips) + '</div>';
+    // 不到 1 小时写“20 分钟”，不到半小时不算时薪
+    var mins = d.trips.reduce(function (n, t) { return n + C.tripMinutes(t, Date.now()); }, 0);
+    var hText = d.trips.length && d.hours < 1 ? Math.round(mins) + ' 分钟' : d.hours + ' 小时';
+    if (d.trips.length) html += '<div class="dd-sub">出摊' + (d.hours > 0 ? ' · 共 ' + hText : '') + '</div><div class="dd-trips">' + St.tripRows(d.trips) + '</div>';
     else html += '<div class="dd-sub">出摊时长</div>' + A.hoursRows(date);
     if (d.hours > 0) {
       html += d.realProfitFen > 0
-        ? '<div class="cheer">辛苦了 ' + d.hours + ' 小时，相当于时薪 ' + yuan(Math.round(d.realProfitFen / d.hours)) + '</div>'
-        : '<div class="cheer">辛苦了 ' + d.hours + ' 小时，这天还没赚回来</div>';
+        ? '<div class="cheer">辛苦了 ' + hText + (d.hours >= 0.5 ? '，相当于时薪 ' + yuan(Math.round(d.realProfitFen / d.hours)) : '') + '</div>'
+        : '<div class="cheer">辛苦了 ' + hText + '，这天还没赚回来</div>';
     }
     html += '<button class="btn btn-ghost big wide" id="dayClose">关闭</button>';
     A.openSheet(html);
