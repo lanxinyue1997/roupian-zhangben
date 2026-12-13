@@ -794,6 +794,210 @@
              owedFen: owed.reduce(function (t, x) { return t + x.fen; }, 0) };
   }
 
+
+  // =====================================================
+  //  看板：怎么摆更赚钱（时段、地点、星期几、高峰、卖什么、没出摊）
+  // =====================================================
+  var PERIOD_NAMES = { am: '早市', noon: '午市', pm: '晚市' };
+  var WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  var BOARD_MIN = 3;        // 时段、地点：少于 3 趟（场）不比较
+  var BOARD_MIN_DAYS = 2;   // 星期几：少于 2 个出摊日不比较
+
+  /** 一段时间的经营概况（也用来算“上一段同样长的时间”做对比） */
+  function boardOverview(records, settings, from, to, costBySku, now) {
+    var R = summarizeRange(records, settings, from, to, costBySku, now);
+    var t = R.totals, rest = restDays(records, from, to);
+    var days = t.operatingDays, recorded = days + rest.count;
+    return {
+      from: from, to: to, R: R, rest: rest,
+      days: days, restDays: rest.count,
+      rate: recorded ? days / recorded : null,
+      avgBowls: days ? t.mainBowls / days : null,
+      avgProfitFen: days ? Math.round(t.realProfitFen / days) : null,
+      hourlyFen: t.hours >= 0.5 ? Math.round(t.hoursProfitFen / t.hours) : null
+    };
+  }
+
+  /** 比两个数：返回 (a − b) ÷ b；b 不是正数就不比 */
+  function relDiff(a, b) { return a !== null && b !== null && b > 0 ? (a - b) / b : null; }
+  function pct(x) { return Math.round(Math.abs(x) * 100) + '%'; }
+
+  /**
+   * 看板要的全部数。
+   * 一“场” = 某天的某个时段（早市 / 午市 / 晚市）；一“趟” = 点了开始出摊到收摊。
+   * 卖了多少钱按记账算；“赚”按单份成本估（买东西按天记，分不清是哪一场用的）。
+   * 每小时的数只用点过「开始出摊 / 收摊」的新数据；旧日子没有时间，不按 0 算，直接不算进去。
+   */
+  function boardData(records, settings, from, to, costBySku, now) {
+    costBySku = costBySku || {};
+    var mainF = findSku(settings, settings.mainSkuId), mainPid = mainF ? mainF.product.id : null;
+    var mainCost = mainF ? costBySku[mainF.sku.id] : null;
+    var extraRatio = mainF && mainF.sku.priceFen > 0 && mainCost !== null && mainCost !== undefined ? mainCost / mainF.sku.priceFen : 0;
+    var ov = boardOverview(records, settings, from, to, costBySku, now);
+
+    var segs = {}, trips = {}, tripList = [], skuQty = {}, prodQty = {}, hourBowls = [], hourDays = [], timedDates = {};
+    for (var h = 0; h < 24; h++) { hourBowls.push(0); hourDays.push({}); }
+    function seg(date, k) {
+      var key = date + '|' + k;
+      return segs[key] || (segs[key] = { date: date, period: k, bowls: 0, revenueFen: 0, profitFen: 0, minutes: 0 });
+    }
+    var i, r;
+    for (i = 0; i < records.length; i++) {
+      r = records[i];
+      if (r.deleted || r.type !== 'trip' || !r.date || r.date < from || r.date > to || !(r.startTs > 0)) continue;
+      var tm = tripMinutes(r, now);
+      trips[r.id] = { trip: r, bowls: 0, revenueFen: 0, profitFen: 0, minutes: tm };
+      tripList.push(trips[r.id]);
+      timedDates[r.date] = true;
+      var pm = periodMinutes(r.startTs, r.endTs || now, settings.periods);
+      PERIOD_KEYS.forEach(function (k) { if (pm[k] > 0) seg(r.date, k).minutes += pm[k]; });
+      // 这一趟摆过哪几个整点（算“平均每天这个钟点卖几碗”时，分母只数摆着的日子）
+      var end = r.endTs || now;
+      for (var t = r.startTs; t < end; t += 3600000) hourDays[new Date(t).getHours()][r.date] = true;
+      if (end > r.startTs) hourDays[new Date(end - 1).getHours()][r.date] = true;
+    }
+    for (i = 0; i < records.length; i++) {
+      r = records[i];
+      if (r.deleted || !r.date || r.date < from || r.date > to) continue;
+      if (r.type !== 'sale' && r.type !== 'stock' && r.type !== 'extra') continue;
+      var k = PERIOD_NAMES[r.session] ? r.session : 'pm';
+      var qty = r.type === 'sale' ? r.qty : (r.type === 'stock' ? stockSold(r) : 0);
+      var rev = r.type === 'extra' ? r.amountFen : qty * r.priceFen;
+      var cost = r.type === 'extra' ? Math.round(r.amountFen * extraRatio) : qty * (costBySku[r.skuId] || 0);
+      var isMain = r.type !== 'extra' && r.productId === mainPid;
+      var sg = seg(r.date, k);
+      sg.revenueFen += rev; sg.profitFen += rev - cost; if (isMain) sg.bowls += qty;
+      var tr = r.trip && trips[r.trip];
+      if (tr) { tr.revenueFen += rev; tr.profitFen += rev - cost; if (isMain) tr.bowls += qty; }
+      if (qty > 0) {
+        skuQty[r.skuId] = (skuQty[r.skuId] || 0) + qty;
+        prodQty[r.productId] = (prodQty[r.productId] || 0) + qty;
+      }
+      // 高峰：只看出摊时按 +1 实时记的（补记的没有准确钟点）
+      if (r.type === 'sale' && isMain && r.trip && !r.noTime) hourBowls[new Date(r.at || r.ts).getHours()] += qty;
+    }
+
+    // ---- 时段对比 ----
+    var periods = {};
+    PERIOD_KEYS.forEach(function (k) { periods[k] = { key: k, name: PERIOD_NAMES[k], n: 0, nTimed: 0, bowls: 0, profitFen: 0, tBowls: 0, tProfitFen: 0, minutes: 0 }; });
+    Object.keys(segs).forEach(function (key) {
+      var sg = segs[key], p = periods[sg.period];
+      if (!(sg.revenueFen > 0 || sg.minutes >= 30)) return;   // 只是路过分界几分钟、没卖东西的，不算一场
+      p.n++; p.bowls += sg.bowls; p.profitFen += sg.profitFen;
+      if (sg.minutes > 0) { p.nTimed++; p.tBowls += sg.bowls; p.tProfitFen += sg.profitFen; p.minutes += sg.minutes; }
+    });
+    PERIOD_KEYS.forEach(function (k) {
+      var p = periods[k];
+      p.ok = p.n >= BOARD_MIN; p.need = Math.max(0, BOARD_MIN - p.n);
+      p.avgBowls = p.n ? p.bowls / p.n : null;
+      p.avgProfitFen = p.n ? Math.round(p.profitFen / p.n) : null;
+      p.hourOk = p.nTimed >= BOARD_MIN && p.minutes > 0;
+      p.bowlsPerHour = p.hourOk ? p.tBowls / (p.minutes / 60) : null;
+      p.profitPerHourFen = p.hourOk ? Math.round(p.tProfitFen / (p.minutes / 60)) : null;
+    });
+
+    // ---- 地点对比 ----
+    var placeMap = {}, places = [];
+    tripList.forEach(function (x) {
+      var t = x.trip, all = settings.places || [];
+      var cur = all.filter(function (p) { return p.id === t.placeId; })[0];
+      // 地点删了又按同一个名字加回来：老的那些趟并到现在这个地点里，不分成两行
+      if (!cur && t.placeName) cur = all.filter(function (p) { return p.name === t.placeName; })[0];
+      var id = cur ? cur.id : (t.placeId || (t.placeName ? 'n:' + t.placeName : ''));
+      var pl = placeMap[id] || (placeMap[id] = { id: id, name: cur ? cur.name : (t.placeName || '未填'), n: 0, bowls: 0, profitFen: 0, minutes: 0, last: '' });
+      pl.n++; pl.bowls += x.bowls; pl.profitFen += x.profitFen; pl.minutes += x.minutes;
+      if (t.date > pl.last) pl.last = t.date;
+    });
+    Object.keys(placeMap).forEach(function (id) {
+      var pl = placeMap[id];
+      pl.ok = pl.n >= BOARD_MIN; pl.need = Math.max(0, BOARD_MIN - pl.n);
+      pl.avgBowls = pl.bowls / pl.n;
+      pl.profitPerHourFen = pl.minutes > 0 ? Math.round(pl.profitFen / (pl.minutes / 60)) : null;
+      places.push(pl);
+    });
+    places.sort(function (a, b) { return b.n - a.n || (b.last > a.last ? 1 : -1); });
+
+    // ---- 一天里的高峰 ----
+    var nTimedDays = Object.keys(timedDates).length, hours = [];
+    for (h = 0; h < 24; h++) {
+      var open = Object.keys(hourDays[h]).length;
+      if (open) hours.push({ hour: h, days: open, avgBowls: hourBowls[h] / open });
+    }
+    var busiest = null;
+    hours.forEach(function (x) { if (!busiest || x.avgBowls > busiest.avgBowls) busiest = x; });
+    var peak = { ok: tripList.length >= BOARD_MIN, need: Math.max(0, BOARD_MIN - tripList.length), days: nTimedDays, hours: hours,
+      busiest: busiest && busiest.avgBowls > 0 ? busiest.hour : null,
+      quiet: hours.filter(function (x) { return x.avgBowls < 2; }).map(function (x) { return x.hour; }) };
+
+    // ---- 星期几（按出摊的日子） ----
+    var week = [];
+    for (var w = 0; w < 7; w++) week.push({ day: w, name: WEEK_NAMES[w], n: 0, bowls: 0, profitFen: 0 });
+    ov.R.days.forEach(function (d) {
+      if (!d.operated) return;
+      var p = d.date.split('-'), x = week[new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).getDay()];
+      x.n++; x.bowls += d.mainBowls; x.profitFen += d.realProfitFen;
+    });
+    week.forEach(function (x) {
+      x.ok = x.n >= BOARD_MIN_DAYS;
+      x.avgBowls = x.n ? x.bowls / x.n : null;
+      x.avgProfitFen = x.n ? Math.round(x.profitFen / x.n) : null;
+    });
+
+    // ---- 卖什么 ----
+    var mainTotal = 0, sizes = [], others = [];
+    var nTrips = 0;   // 趟数：点过开始出摊的按趟数，旧日子按那天出了几场
+    ov.R.days.forEach(function (d) {
+      if (!d.operated) return;
+      var timed = d.trips.filter(function (t) { return t.startTs > 0; }).length;
+      nTrips += timed || Object.keys(d.sessions).length || 1;
+    });
+    (settings.products || []).forEach(function (pr) {
+      if (pr.id === mainPid) {
+        pr.skus.forEach(function (sk) { mainTotal += skuQty[sk.id] || 0; });
+        pr.skus.forEach(function (sk) { sizes.push({ id: sk.id, name: sk.name || pr.name, qty: skuQty[sk.id] || 0, share: 0 }); });
+      } else if (prodQty[pr.id]) {
+        others.push({ id: pr.id, name: pr.name, unit: pr.unit || '份', qty: prodQty[pr.id], perTrip: nTrips ? prodQty[pr.id] / nTrips : 0 });
+      }
+    });
+    sizes.forEach(function (x) { x.share = mainTotal ? x.qty / mainTotal : 0; });
+    var items = { ok: mainTotal > 0 || others.length > 0, mainName: mainF ? mainF.product.name : '', mainUnit: mainF ? (mainF.product.unit || '碗') : '碗',
+      mainTotal: mainTotal, sizes: sizes, others: others, trips: nTrips };
+
+    // ---- 没出摊 ----
+    var restInfo = { days: ov.restDays, byReason: ov.rest.byReason,
+      lostFen: ov.restDays && ov.avgProfitFen > 0 ? ov.restDays * ov.avgProfitFen : 0 };
+
+    // ---- 一句话结论：两边都够数、差距不小于 10% 的，按差距从大到小挑 3 条 ----
+    var found = [];
+    function pair(list, val, ok, make) {
+      var q = list.filter(function (x) { return ok(x) && val(x) !== null; });
+      if (q.length < 2) return;
+      q.sort(function (a, b) { return val(b) - val(a); });
+      var best = q[0], worst = q[q.length - 1], d = relDiff(val(best), val(worst));
+      if (d !== null && d >= 0.1) found.push({ diff: d, text: make(best, worst, d) });
+    }
+    var plist = PERIOD_KEYS.map(function (k) { return periods[k]; });
+    var hourly = plist.filter(function (p) { return p.hourOk; }).length >= 2;
+    if (hourly) pair(plist, function (p) { return p.profitPerHourFen; }, function (p) { return p.hourOk; },
+      function (a, b, d) { return a.name + '每小时比' + b.name + '多赚 ' + pct(d); });
+    else pair(plist, function (p) { return p.avgProfitFen; }, function (p) { return p.ok; },
+      function (a, b, d) { return a.name + '平均每场比' + b.name + '多赚 ' + pct(d); });
+    pair(places, function (p) { return p.profitPerHourFen; }, function (p) { return p.ok; },
+      function (a, b, d) { return '在' + a.name + '每小时比' + b.name + '多赚 ' + pct(d); });
+    var wk = week.filter(function (x) { return x.ok; });
+    if (wk.length >= 2 && ov.avgBowls > 0) {
+      wk.sort(function (a, b) { return b.avgBowls - a.avgBowls; });
+      var dw = relDiff(wk[0].avgBowls, ov.avgBowls);
+      if (dw !== null && dw >= 0.1) found.push({ diff: dw, text: wk[0].name + '卖得最好，平均 ' + Math.round(wk[0].avgBowls) + ' ' + items.mainUnit });
+    }
+    found.sort(function (a, b) { return b.diff - a.diff; });
+
+    return {
+      from: from, to: to, overview: ov, periods: periods, places: places, peak: peak, week: week,
+      items: items, rest: restInfo, findings: found.slice(0, 3).map(function (x) { return x.text; })
+    };
+  }
+
   var Calc = {
     toFen: toFen, fmt: fmt, ceilDiv: ceilDiv,
     skuCostFen: skuCostFen, breakEvenBowls: breakEvenBowls, profitFor: profitFor,
@@ -805,7 +1009,8 @@
     PERIOD_KEYS: PERIOD_KEYS, DEFAULT_PERIODS: DEFAULT_PERIODS, REST_REASONS: REST_REASONS,
     hm: hm, validPeriods: validPeriods, periodOf: periodOf, periodMinutes: periodMinutes, tripMinutes: tripMinutes, durText: durText,
     localDate: localDate, hhmm: hhmm, tsAt: tsAt, openTrip: openTrip, tripsOn: tripsOn, isStaleTrip: isStaleTrip,
-    lastTripTs: lastTripTs, tripAt: tripAt, restDays: restDays, attendance: attendance, stockSold: stockSold
+    lastTripTs: lastTripTs, tripAt: tripAt, restDays: restDays, attendance: attendance, stockSold: stockSold,
+    PERIOD_NAMES: PERIOD_NAMES, WEEK_NAMES: WEEK_NAMES, BOARD_MIN: BOARD_MIN, boardOverview: boardOverview, boardData: boardData, relDiff: relDiff
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Calc; // 给测试用

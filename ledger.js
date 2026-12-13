@@ -67,7 +67,7 @@
     }
     html += summaryCard(R, rg, C.restDays(recs, rg.from, rg.to));
     html += state.range === 'year' ? yearCard(st, ci, td) : '<div class="card" id="calCard"></div>';
-    if (R.days.length) html += sessionCard(R);
+    // 早午晚市对比搬到了「看板」页
     html += paybackCard(st, ci, td);
 
     $('page-ledger').innerHTML = html;

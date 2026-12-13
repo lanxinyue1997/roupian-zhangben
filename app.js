@@ -8,7 +8,7 @@
   S.load();
 
   // 版本号：和 sw.js 里的 VERSION 一起改（calc.test.js 会检查两边一致）
-  var VERSION = 'v14';
+  var VERSION = 'v15';
   // 出错时记下来（跟着备份文件一起导出），家里人说“坏了”时能查到是哪里
   function logErr(msg, where) {
     S.logError({ ts: Date.now(), ver: VERSION, msg: String(msg || '').slice(0, 300), where: String(where || '').slice(0, 200), page: (state && state.page) || '' });
@@ -336,11 +336,14 @@
     var onTrip = !!St.current();
     if (state.boardFor !== onTrip) { state.boardOpen = null; state.boardFor = onTrip; }
     var open = state.boardOpen === null ? !onTrip : state.boardOpen;
-    var line = (loss ? '今天暂时亏 ' : '今天赚了 ') + '<b class="' + (loss ? 'down' : 'up') + '">' + yuan(Math.abs(p.profitFen)) + '</b>' + (est ? '<span class="tag-est">估</span>' : '') +
-      ' · 已卖 ' + day.mainBowls + ' ' + esc(mu) +
-      (g ? ' · ' + (g.reached ? '目标达成' : '目标完成 ' + Math.round(g.ratio * 100) + '%') : '');
-    $('board').innerHTML = '<button type="button" class="board-head' + (open ? ' open' : '') + '" data-board="1" aria-expanded="' + open + '">' +
-      '<span class="bh-t">今日概况</span>' + (open ? '' : '<span class="bh-line">' + line + '</span>') + I.svg('down', 20) + '</button>' +
+    // 收起时也是一张红卡：左边大字“今天赚了多少”，右边卖了几碗、目标进度
+    var mini = '<span class="bh-main"><span class="bh-lbl">' + (loss ? '今天暂时亏' : '今天赚了') + (est ? '<span class="tag-est">估</span>' : '') + '</span>' +
+      '<b class="bh-num">' + yuan(Math.abs(p.profitFen)) + '</b></span>' +
+      '<span class="bh-side"><span>已卖 <b>' + day.mainBowls + '</b> ' + esc(mu) + '</span>' +
+      (g ? '<span>' + (g.reached ? '目标达成' : '目标完成 ' + Math.round(g.ratio * 100) + '%') + '</span>' +
+        '<i class="bh-bar"><i style="width:' + Math.round(g.ratio * 100) + '%"></i></i>' : '') + '</span>';
+    $('board').innerHTML = '<button type="button" class="board-head' + (open ? ' open' : ' mini') + '" data-board="1" aria-expanded="' + open + '" aria-label="今日概况，点一下' + (open ? '收起' : '展开') + '">' +
+      (open ? '<span class="bh-t">今日概况</span>' : mini) + I.svg('down', 20) + '</button>' +
       (open ? '<div class="board-body">' + html + '</div>' : '');
 
     // 庆祝：从“没达成”变成“达成”的那一刻
@@ -907,9 +910,12 @@
   // =====================================================
   //  计算器页
   // =====================================================
+  // 看板页（board.js）；最下面「算一算」展开时再画原来估算页的内容
   function renderCalc() {
+    if (window.Board) window.Board.render(); else renderCalcBody($('page-calc'));
+  }
+  function renderCalcBody(page) {
     var list = skusOf('sell');
-    var page = $('page-calc');
     if (!list.length) { page.innerHTML = '<div class="card empty">还没有“现卖现记”的商品，先去「店铺」添加。</div>'; return; }
     var c = state.calc;
     if (!c.skuId || !C.findSku(settings(), c.skuId)) c.skuId = settings().mainSkuId || list[0].sku.id;
@@ -1297,7 +1303,7 @@
   // 给账本页（ledger.js）用的工具
   window.App = {
     $: $, esc: esc, yuan: yuan, today: today, bizToday: bizToday, settings: settings, toast: toast, hhmm: hhmm, SESSION_NAME: SESSION_NAME,
-    costInfo: costInfo, catName: catName, openSheet: openSheet, closeSheet: closeSheet, purchaseText: purchaseText, unitOfProduct: unitOfProduct,
+    costInfo: costInfo, renderCalcBody: renderCalcBody, catName: catName, openSheet: openSheet, closeSheet: closeSheet, purchaseText: purchaseText, unitOfProduct: unitOfProduct,
     mainUnit: mainUnit, tip: tip, hoursRows: hoursRows, ic: I.svg, mascot: I.mascot, TIP_SHORT: TIP_SHORT, needBackup: needBackup, daysSinceBackup: daysSinceBackup,
     show: function (p) { show(p); }, page: function () { return state.page; },
     PURCHASE_CATS: PURCHASE_CATS,

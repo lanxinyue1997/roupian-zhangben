@@ -623,3 +623,91 @@ test('茶叶蛋按趟盘点：出摊时只填了带几个，收摊填了剩几�
   // 旧版的盘点（没有 trip）照旧：没填剩几个就当剩 0
   assert.equal(C.stockSold({ type: 'stock', brought: 10 }), 10);
 });
+
+// ---------- 看板 ----------
+function boardFixture(nDays) {
+  // 12-01 起每天两趟：早上 6:00–10:00 在 A 地（卖 20 碗），晚上 17:00–21:00 在 B 地（卖 30 碗）
+  const st = Object.assign({}, settings, { periods: P, fixed: { am: {}, pm: {} }, places: [{ id: 'A', name: '菜市场' }, { id: 'B', name: '小区门口' }] });
+  const recs = [];
+  for (let i = 0; i < nDays; i++) {
+    const date = '2026-12-' + String(1 + i).padStart(2, '0');
+    const at = (h, m) => new Date(2026, 11, 1 + i, h, m || 0).getTime();
+    recs.push({ id: 'a' + i, type: 'trip', date, startTs: at(6), endTs: at(10), placeId: 'A', placeName: '菜市场' });
+    recs.push({ id: 'b' + i, type: 'trip', date, startTs: at(17), endTs: at(21), placeId: 'B', placeName: '小区门口' });
+    const sale = (trip, h, qty) => ({ type: 'sale', date, session: C.periodOf(at(h), P), trip, ts: at(h, 10),
+      skuId: 's_m', productId: 'p1', productName: '肉片汤', skuName: '中碗', qty, priceFen: 1300, costFen: 0 });
+    recs.push(sale('a' + i, 7, 20), sale('b' + i, 18, 30));
+  }
+  return { st, recs };
+}
+
+test('看板：时段、地点按每小时赚多少比；一句话结论挑差距大的', () => {
+  const { st, recs } = boardFixture(4);
+  const B = C.boardData(recs, st, '2026-12-01', '2026-12-04', { s_m: 300 }, Date.parse('2026-12-05T08:00:00'));
+  // 每碗赚 10 元：早市每场 20 碗 = 200 元 / 4 小时 = 50 元/小时；晚市 300 元 / 4 小时 = 75 元/小时
+  assert.equal(B.periods.am.n, 4);
+  assert.equal(B.periods.am.avgBowls, 20);
+  assert.equal(B.periods.am.profitPerHourFen, 5000);
+  assert.equal(B.periods.pm.profitPerHourFen, 7500);
+  assert.equal(B.periods.pm.bowlsPerHour, 7.5);
+  assert.equal(B.periods.noon.n, 0);
+  assert.equal(B.periods.noon.need, 3);
+  assert.equal(B.places.length, 2);
+  const pB = B.places.find(p => p.id === 'B');
+  assert.equal(pB.name, '小区门口'); assert.equal(pB.n, 4); assert.equal(pB.avgBowls, 30); assert.equal(pB.last, '2026-12-04');
+  assert.ok(B.findings.includes('晚市每小时比早市多赚 50%'));
+  assert.ok(B.findings.includes('在小区门口每小时比菜市场多赚 50%'));
+  assert.ok(B.findings.length <= 3);
+  // 高峰：7 点和 18 点各卖 20、30 碗；6 点只摆不卖，算冷清
+  const h18 = B.peak.hours.find(x => x.hour === 18);
+  assert.equal(h18.avgBowls, 30);
+  assert.equal(B.peak.busiest, 18);
+  assert.ok(B.peak.quiet.includes(6));
+  // 经营概况：4 天，每天 50 碗
+  assert.equal(B.overview.days, 4);
+  assert.equal(B.overview.avgBowls, 50);
+  assert.equal(B.items.trips, 8);
+});
+
+test('看板：数据不够不下结论（少于 3 场显示还差几次）', () => {
+  const { st, recs } = boardFixture(1);
+  const B = C.boardData(recs, st, '2026-12-01', '2026-12-01', { s_m: 300 }, Date.parse('2026-12-05T08:00:00'));
+  assert.equal(B.periods.am.ok, false);
+  assert.equal(B.periods.am.need, 2);
+  assert.equal(B.periods.am.profitPerHourFen, null);
+  assert.deepEqual(B.findings, []);
+  assert.equal(B.week.filter(w => w.ok).length, 0);
+});
+
+test('看板：旧日子没有时间，不算进每小时；没出摊估计少赚多少', () => {
+  const { st, recs } = boardFixture(3);
+  // 旧日子：只有早市的卖货，没有趟
+  recs.push({ type: 'sale', date: '2026-11-30', session: 'am', ts: 1, skuId: 's_m', productId: 'p1', productName: '肉片汤', skuName: '中碗', qty: 40, priceFen: 1300, costFen: 0 });
+  recs.push({ type: 'rest', date: '2026-12-04', reason: 'rain' });
+  recs.push({ type: 'rest', date: '2026-12-05', reason: 'rain' });
+  const B = C.boardData(recs, st, '2026-11-30', '2026-12-05', { s_m: 300 }, Date.parse('2026-12-06T08:00:00'));
+  assert.equal(B.periods.am.n, 4);            // 4 场早市
+  assert.equal(B.periods.am.nTimed, 3);       // 只有 3 场有时间
+  assert.equal(B.periods.am.profitPerHourFen, 5000);   // 旧那场的 40 碗没算进每小时
+  assert.equal(B.overview.days, 4);
+  assert.equal(B.overview.restDays, 2);
+  assert.equal(B.overview.rate, 4 / 6);
+  assert.deepEqual(B.rest.byReason, { rain: 2 });
+  assert.equal(B.rest.lostFen, 2 * B.overview.avgProfitFen);
+  assert.equal(B.items.trips, 7);             // 3 天 × 2 趟 + 旧日子 1 场
+});
+
+test('看板：地点删了又用同一个名字加回来，老的趟并到一起', () => {
+  const { st, recs } = boardFixture(3);
+  // 「菜市场」被删了（列表里没有 A），后来又加了一个新的 A2，名字一样
+  const st2 = Object.assign({}, st, { places: [{ id: 'A2', name: '菜市场' }, { id: 'B', name: '小区门口' }] });
+  recs.push({ id: 'n1', type: 'trip', date: '2026-12-03', startTs: new Date(2026, 11, 3, 11).getTime(), endTs: new Date(2026, 11, 3, 13).getTime(), placeId: 'A2', placeName: '菜市场' });
+  const B = C.boardData(recs, st2, '2026-12-01', '2026-12-03', { s_m: 300 }, Date.parse('2026-12-05T08:00:00'));
+  assert.equal(B.places.length, 2);
+  const a = B.places.find(p => p.name === '菜市场');
+  assert.equal(a.id, 'A2'); assert.equal(a.n, 4);
+  // 名字不一样的旧地点照样单独一行
+  const st3 = Object.assign({}, st, { places: [{ id: 'B', name: '小区门口' }] });
+  const B3 = C.boardData(recs.filter(r => r.id !== 'n1'), st3, '2026-12-01', '2026-12-03', { s_m: 300 }, Date.parse('2026-12-05T08:00:00'));
+  assert.equal(B3.places.find(p => p.name === '菜市场').n, 3);
+});
