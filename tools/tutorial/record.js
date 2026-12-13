@@ -17,7 +17,8 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
 
 (async () => {
   fs.rmSync(OUT + 'frames', { recursive: true, force: true }); fs.mkdirSync(OUT + 'frames');
-  const b = await chromium.launch({ args: ['--lang=zh-CN'] });   // 时间框显示 14:30，不是 02:30 PM
+  // 时间框显示 14:30，不是 02:30 PM：要中文的系统语言环境（只加 --lang 不够）
+  const b = await chromium.launch({ args: ['--lang=zh-CN'], env: Object.assign({}, process.env, { LANG: 'zh_CN.UTF-8', LANGUAGE: 'zh_CN' }) });
   const ctx = await b.newContext({ viewport: { width: 540, height: 960 }, deviceScaleFactor: 2, acceptDownloads: true, locale: 'zh-CN' });
   const page = await ctx.newPage();
   page.on('pageerror', e => console.log('PAGEERR', e.message));
