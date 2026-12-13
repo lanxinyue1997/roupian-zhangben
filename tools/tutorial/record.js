@@ -7,6 +7,8 @@ const seed = JSON.parse(fs.readFileSync(DIR + 'demo-data.json', 'utf8'));
 seed.records = seed.records.filter(r => r.date !== '2026-12-08');
 seed.settings.goal = { type: 'bowls', bowls: 60, profitFen: 0 };
 seed.lastBackupTs = Date.parse('2026-12-07T22:00:00');
+seed.records = seed.records.filter(r => r.date !== '2026-12-03');
+seed.records.push({ id: 'rest1203', type: 'rest', date: '2026-12-03', reason: 'rain', ts: Date.parse('2026-12-03T07:00:00'), device: 'demo' });
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const events = [];
@@ -79,21 +81,39 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   // 第 1 课：首页
   await chapter(1, '先认识首页', '今天赚了多少，一眼看清');
   await say('打开账本，第一页就是「今日」', 0); await spot('.tabbar [data-page=today]', 2600, 2);
-  await say('最上面*红色*这块，|是今天*赚了多少钱*', 0); await spot('#board .hero-card', 3400);
+  await say('最上面是*「开始出摊」*，|下一课细说', 0); await spot('#stallBar .start-btn', 2600); await clear();
+  await say('今天不摆了？|点下面的「今天不出摊」，选个原因', 0); await spot('#stallBar .rest-link', 3200, 6); await clear();
+  await scrollTo('#board', 'start');
+  await say('往下翻，「今日概况」里|是今天*赚了多少钱*', 0); await spot('#board .hero-card', 3400);
   await say('下面是每样东西*卖了几份*', 0); await spot('#board .pchips', 3000);
   await say('再下面是今天的*目标*，|还差几碗一看就知道', 0); await spot('#board .goal-box', 3800);
-  await clear();
+  await clear(); await scrollTop();
 
-  // 第 2 课：卖一份点一下
-  await chapter(2, '卖一份，点一下', '最常用的就是这几个红按钮');
-  await scrollTo('#sessionSeg', 'start');
-  await say('先看一下，现在是|「早市」还是「晚市」', 0); await spot('#sessionSeg', 1600); await tap('#sessionSeg [data-s=am]', { after: 900 }); await clear();
+  // 第 2 课：出摊、收摊
+  await chapter(2, '出摊、收摊点一下', '摆了多久、在哪儿摆，自动记');
+  await say('到了摊位，|先点*「开始出摊」*', 0); await wait(1200); await tap('#stallBar [data-st=start]', { after: 900 });
+  await say('时间自动填好了，|记晚了也能改', 0); await spot('#stTime', 2600); await clear();
+  await say('在哪儿摆？|第一次点「新增地点」写个名字', 0); await wait(900);
+  await tap('#plGrid [data-pl="__new"]', { after: 500 }); await type('菜市场门口', 320); await wait(500);
+  await tap('#plAdd', { hint: 600, after: 900 });
+  await say('以后就直接点它，|不写也行', 0); await spot('#plGrid', 2600, 6); await clear();
+  await say('茶叶蛋*带了几个*，|顺手填上', 0); await tap('#sheet [data-sb=s5]', { after: 200 }); await type('30'); await wait(800);
+  await frame.evaluate(() => document.activeElement.blur());
+  await tap('#stGo', { hint: 700, after: 1400 });
+  await say('上面就显示*出摊中*，|摆了多久一直在走', 0); await spot('#stallBar', 3600, 4); await clear();
+  await say('忘了点也没事，|直接卖，会*自动开始出摊*', 0); await wait(2600);
+  await say('收摊时点右边的*「收摊」*，|后面第 6 课教', 0); await spot('#stallBar [data-st=close]', 3200, 4); await clear();
+
+  // 第 3 课：卖一份点一下
+  await chapter(3, '卖一份，点一下', '最常用的就是这几个红按钮');
   await say('卖出一碗中碗，|就点「中碗」下面的「+1」', 0); await wait(1400);
   await tap('[data-sku=s2] .st-plus', { after: 900 });
   await say('点一下，就记上一碗。|卖几碗，点几下', 0);
   await tap('[data-sku=s2] .st-plus', { hint: 500, after: 500 }); await tap('[data-sku=s1] .st-plus', { hint: 500, after: 500 }); await tap('[data-sku=s4] .st-plus', { hint: 600, after: 1200 });
   await scrollTo('#recordList');
   await say('刚才卖的，都列在下面这里', 0); await spot('#recordList', 3000); await clear();
+  await say('每一笔会按时间*自动分*|早市、午市、晚市', 0); await spot('#recordList .per-tag', 3000, 6); await clear();
+  await say('分错了？点这个小标签|就能改', 0); await wait(2400);
   await say('哪一笔记错了，|点它右边的 × 就删掉了', 0); await wait(1200);
   await tap('#recordList [data-del]', { after: 500, sound: 'del' });
   await say('删错了？点上面的「撤销」|就找回来了', 0);
@@ -102,6 +122,7 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await say('一次卖了好几碗？|点「一次记好几份」', 0); await wait(1000); await tap('#btnBatch', { after: 900 });
   await say('填上几份，|再点下面的红按钮记上', 0);
   await tap('#qtyInput', { hint: 700, after: 300 }); await type('5'); await wait(900);
+  await say('早上忘了记的，|还能选是*早市*卖的', 0); await wait(600); await tap('#whenChips [data-when=am]', { hint: 600, after: 1200 });
   await tap('#batchOk', { after: 1800 });
   await scrollTo('#btnExtra');
   await say('卖了别的、或者忘了点？|点「直接登记营业额」', 0); await wait(1000); await tap('#btnExtra', { after: 800 });
@@ -109,22 +130,24 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await tap('#amtInput', { hint: 600, after: 200 }); await type('20'); await wait(700);
   await tap('#amtOk', { after: 1600 });
 
-  // 第 3 课：目标
-  await chapter(3, '定个今天的目标', '看着进度条，越卖越有劲');
-  await scrollTop();
+  // 第 4 课：目标
+  await chapter(4, '定个今天的目标', '看着进度条，越卖越有劲');
+  await scrollTo('#board', 'start');
+  await say('出摊时「今日概况」收成一行，|点一下就展开', 0); await wait(1000); await tap('#board [data-board]', { after: 1000 });
   await say('点一下*目标*这块，|就能改今天的目标', 0); await wait(1000); await tap('#board .goal-box', { after: 900 });
   await say('选「卖多少碗」，|填上想卖几碗', 0); await wait(800);
   await tap('[data-gt=bowls]', { hint: 700, after: 500 });
   await frame.fill('#goalInput', ''); await tap('#goalInput', { hint: 500, after: 200 }); await type('10'); await wait(800);
   await tap('#goalOk', { after: 1500 });
+  await scrollTo('#board .goal-box');
   await say('进度条会一点点涨', 0); await spot('#board .goal-box', 2600); await clear();
-  await scrollTo('#quickButtons');
+  await scrollTop();
   await say('卖够了，会盖一个*「达成」红章*', 0);
-  for (let i = 0; i < 4; i++) await tap('[data-sku=s2]', { hint: 350, after: 350 });
-  await scrollTop(); ev('ding'); await wait(3600);
+  for (let i = 0; i < 4; i++) await tap('[data-sku=s2] .st-plus', { hint: i ? 300 : 600, after: 300 });
+  await scrollTo('#board .goal-box'); ev('ding'); await wait(3600);
 
-  // 第 4 课：买东西
-  await chapter(4, '买了东西，记一笔', '花出去的钱也要记，才算得准');
+  // 第 5 课：买东西
+  await chapter(5, '买了东西，记一笔', '花出去的钱也要记，才算得准');
   await scrollTo('#purchaseButtons');
   await say('买了肉、粉这些，|在「今天买东西」里点一下', 0); await wait(1400); await tap('[data-cat=meat]', { after: 900 });
   await say('填上花了多少钱', 0); await tap('#amtInput', { hint: 600, after: 200 }); await type('120'); await wait(900);
@@ -132,22 +155,18 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await scrollTo('#purchaseList');
   await say('今天花的钱，|首页会自动算进去', 0); await spot('#purchaseList', 3000); await clear();
 
-  // 第 5 课：出摊时长
-  await chapter(5, '收摊时填一下时长', '账本帮你算出每小时赚多少');
-  await scrollTo('#hoursCard');
-  await say('收摊的时候，|填一下这一场摆了*几个小时*', 0); await spot('#hoursCard', 2600); await clear();
-  await say('按一下「+」加半小时', 0);
-  for (let i = 0; i < 7; i++) await tap('#hoursCard [data-hstep="1"][data-hk=am]', { hint: i ? 250 : 800, after: 300 });
-  await wait(600);
-  await say('右边就自动算出了*时薪*', 0); await spot('#hoursCard .card-title small', 3200, 4); await clear();
-
-  // 第 6 课：收摊盘点
-  await chapter(6, '茶叶蛋：收摊盘点', '不用一个个点，最后数一下就行');
-  await scrollTo('#stockCard');
-  await say('茶叶蛋这种，|出摊时填*带了几个*', 0); await tap('#stockCard [data-f=brought]', { after: 200 }); await type('30'); await wait(800);
-  await say('收摊时填*剩下几个*', 0); await tap('#stockCard [data-f=left]', { after: 200 }); await type('8'); await wait(500);
-  await frame.evaluate(() => document.activeElement.blur()); await wait(800);
-  await say('卖了几个、卖了多少钱，|自动算好', 0); await spot('#stockCard .stock-row', 3200); await clear();
+  // 第 6 课：收摊
+  await chapter(6, '收摊：看看这趟赚了多少', '收摊点一下，茶叶蛋数一下');
+  await page.clock.setSystemTime(new Date('2026-12-08T14:30:00'));
+  await scrollTop();
+  await say('收摊了，点右上角的*「收摊」*', 0); await wait(1200); await tap('#stallBar [data-st=close]', { after: 1000 });
+  await say('这一趟摆了多久、|收回来多少钱，都算好了', 0); await spot('#sheet .trip-sum', 3200, 4); await clear();
+  await say('茶叶蛋数一下*剩几个*，|填上', 0); await tap('#sheet [data-cl=s5]', { after: 200 }); await type('8'); await wait(800);
+  await frame.evaluate(() => document.activeElement.blur());
+  await say('点「好了」', 0); await wait(600); await tap('#clOk', { after: 1400 });
+  await scrollTo('#board .trips-card');
+  await say('一天摆几趟都行，|这里加起来算出*时薪*', 0); await spot('#board .trips-card', 3600, 4); await clear();
+  await say('时间记错了？|点那一趟就能改', 0); await wait(2400);
 
   // 第 7 课：账本
   await chapter(7, '账本：每天赚了多少', '像日历一样，翻着看');
@@ -155,6 +174,7 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await say('这里是这一周一共*赚了多少*', 0); await spot('#page-ledger .hero-card', 3000); await clear();
   await scrollTo('#calCard');
   await say('日历上，*红色*是赚钱的日子，|*绿色*是亏钱的日子', 0); await spot('.cal-grid', 4200); await clear();
+  await say('没出摊的日子写着*「休」*，|还能看到是什么原因', 0); await spot('[data-rday="2026-12-03"]', 3200, 6); await clear();
   await say('点某一天，|就能看那天卖了什么、买了什么', 0); await wait(1000); await tap('[data-day="2026-12-07"]', { after: 2600 });
   await frame.evaluate(() => document.getElementById('sheet').scrollTo({ top: 400, behavior: 'smooth' })); await wait(2200);
   await tap('#dayClose', { hint: 700, after: 900 });
@@ -228,7 +248,7 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   // 片尾
   await say('', 0); await page.evaluate(() => head('使用教程', '摆摊账本'));
   await page.evaluate(() => card('<div class="bowl" style="width:150px;height:150px">' + Icons.mascot(116) + '</div><div class="h" style="font-size:46px">记住三件事</div>' +
-    '<ol><li><i>1</i>卖一份，点一下</li><li><i>2</i>买东西，记一笔</li><li><i>3</i>收摊了，存一份</li></ol>'));
+    '<ol><li><i>1</i>出摊、收摊，点一下</li><li><i>2</i>卖一份，点一下</li><li><i>3</i>买东西记一笔，晚上存一份</li></ol>'));
   ev('whoosh'); ev('chapter', { n: 11, title: '片尾' }); await wait(900); ev('ding'); await wait(5200);
   ev('end');
   await cdp.send('Page.stopScreencast');
