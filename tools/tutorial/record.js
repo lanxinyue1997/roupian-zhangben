@@ -3,7 +3,11 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const DIR = __dirname + '/';
 const OUT = DIR + 'build/';
-const seed = JSON.parse(fs.readFileSync(DIR + 'demo-data.json', 'utf8'));
+// 用一个多月的演示账（make-demo-board.js 生成），第 8 课的「看板」才有东西看
+const seed = JSON.parse(fs.readFileSync(DIR + 'demo-board.json', 'utf8'));
+// 第 2 课要演示「新增地点」：先把地点列表清空，旧的趟只留地点名字（加回同名地点后会并到一起）
+seed.settings.places = [];
+seed.records.forEach(r => { if (r.type === 'trip') delete r.placeId; });
 seed.records = seed.records.filter(r => r.date !== '2026-12-08');
 seed.settings.goal = { type: 'bowls', bowls: 60, profitFen: 0 };
 seed.lastBackupTs = Date.parse('2026-12-07T22:00:00');
@@ -134,7 +138,8 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   // 第 4 课：目标
   await chapter(4, '定个今天的目标', '看着进度条，越卖越有劲');
   await scrollTo('#board', 'start');
-  await say('出摊时「今日概况」收成一行，|点一下就展开', 0); await wait(1000); await tap('#board [data-board]', { after: 1000 });
+  await say('出摊时「今日概况」收成一张*红卡片*，|今天赚了多少一眼就看到', 0); await spot('#board [data-board]', 3200, 4); await clear();
+  await say('点一下就展开', 0); await wait(1000); await tap('#board [data-board]', { after: 1000 });
   await say('点一下*目标*这块，|就能改今天的目标', 0); await wait(1000); await tap('#board .goal-box', { after: 900 });
   await say('选「卖多少碗」，|填上想卖几碗', 0); await wait(800);
   await tap('[data-gt=bowls]', { hint: 700, after: 500 });
@@ -180,9 +185,21 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await frame.evaluate(() => document.getElementById('sheet').scrollTo({ top: 400, behavior: 'smooth' })); await wait(2200);
   await tap('#dayClose', { hint: 700, after: 900 });
 
-  // 第 8 课：计算器
-  await chapter(8, '估算：卖多少赚多少', '出摊前心里有个数');
-  await say('点下面的「估算」', 0); await wait(800); await tap('.tabbar [data-page=calc]', { after: 900 });
+  // 第 8 课：看板
+  await chapter(8, '看板：怎么摆更赚钱', '卖了一阵子，回头看一看');
+  await say('点下面的「看板」', 0); await wait(800); await tap('.tabbar [data-page=calc]', { after: 900 });
+  await say('最上面替你挑出了|*最值得看的*几句话', 0); await spot('[data-card=find]', 3600, 4); await clear();
+  await say('想看近 7 天、近 30 天还是全部，|在这里换', 0); await spot('#bdRange', 3000, 4); await clear();
+  await scrollTo('[data-card=per]', 'start');
+  await say('早市、午市、晚市比一比，|看的是*每小时赚多少*', 0); await spot('[data-card=per]', 3800, 4); await clear();
+  await scrollTo('[data-card=peak]', 'start');
+  await say('一天里几点最忙，|提前把料备好', 0); await spot('[data-card=peak]', 3200, 4); await clear();
+  await scrollTo('[data-card=place]', 'center');
+  await say('在哪儿摆更好，|也一比就知道', 0); await spot('[data-card=place]', 3200, 4); await clear();
+  await say('出摊次数太少的，|会写「再出摊几次就能看」，不乱下结论', 0); await wait(3400);
+  await say('不想看的，|点右边的箭头*收起来*', 0); await wait(600); await tap('[data-card=place] .bd-fold', { after: 1400 });
+  await scrollTo('#page-calc .bd-sec', 'center');
+  await say('原来的「估算」在最下面，|点*「算一算」*打开', 0); await wait(900); await tap('#page-calc .bd-sec', { after: 1300 });
   await say('先选卖的是哪一种', 0); await tap('[data-csku=s1]', { after: 900 });
   await say('再填上卖几碗，|马上算出*能赚多少*', 0);
   await frame.fill('#cN', ''); await tap('#cN', { hint: 600, after: 200 }); await type('60'); await wait(700);
