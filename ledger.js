@@ -11,7 +11,7 @@
   var RANGES = [['week', '本周'], ['month', '本月'], ['lastMonth', '上月'], ['year', '全年'], ['all', '全部']];
   var WEEK = '日一二三四五六';
   var COLOR_UP = '#c8302a', COLOR_DOWN = '#2f8f4e';   // 红赚绿亏（国内习惯）；正负也靠柱子朝上/朝下、数字的 +/- 区分
-  var state = { range: 'week', view: 'cal', month: null, book: 'biz', year: null, ysel: null };
+  var state = { range: 'week', view: 'cal', month: null, book: 'biz', year: null, ysel: null, dn: 7 };
 
   function dateLabel(date) {
     var p = date.split('-');
@@ -69,6 +69,7 @@
     html += state.range === 'year' ? yearCard(st, ci, td) : '<div class="card" id="calCard"></div>';
     // 早午晚市对比搬到了「看板」页
     html += paybackCard(st, ci, td);
+    if (state.range !== 'year') html += detailList(st);
 
     $('page-ledger').innerHTML = html;
     if (state.range !== 'year') renderCalCard(st, ci, td);
@@ -305,6 +306,142 @@
     };
   }
 
+  // =====================================================
+  //  每天的明细（跟着日历上看的那个月）：点一笔能改、能删
+  //  卖的按规格合成一行（一天几十碗），点开再一笔一笔删；买的、补记的营业额点开就是「+」的改一笔
+  // =====================================================
+  var DTYPE = { sale: 1, extra: 1, stock: 1, purchase: 1 };
+  function bubble(icon, tone) { return '<span class="cb t-' + tone + '">' + ic(icon, 20) + '</span>'; }
+  function amtHtml(fen, isIn) { return '<span class="amt' + (isIn ? ' up' : '') + '">' + (isIn ? '+' : '-') + C.fmt(fen) + '</span>'; }
+  function xBtn(id) { return '<button class="x" data-bdel="' + id + '" aria-label="删除">' + ic('x', 18) + '</button>'; }
+  function skuLabel(r) { return r.productName + (r.skuName && r.skuName !== '默认' ? '·' + r.skuName : ''); }
+  function stockSold(r) { return Math.max(0, (Number(r.brought) || 0) - (Number(r.left) || 0)); }
+  function recsOfMonth(ym) {
+    return S.get().records.filter(function (r) { return !r.deleted && DTYPE[r.type] && r.date && r.date.slice(0, 7) === ym; });
+  }
+  function detailList(st) {
+    var ym = state.month, list = recsOfMonth(ym);
+    if (!list.length) return '';
+    var byDay = {};
+    list.forEach(function (r) { (byDay[r.date] = byDay[r.date] || []).push(r); });
+    var dates = Object.keys(byDay).sort().reverse();
+    var shown = dates.slice(0, state.dn);
+    var rank = {}, ri = 0;
+    st.products.forEach(function (p) {
+      p.skus.slice().sort(function (a, b) { return a.priceFen - b.priceFen; }).forEach(function (k) { rank[k.id] = ri++; });
+    });
+    list.forEach(function (r) { if (r.type === 'sale' && rank[r.skuId] === undefined) rank[r.skuId] = ri++; });
+    var html = '<div class="sec" id="dayDetail"><span>' + Number(ym.slice(5)) + '月明细</span><small>点一笔能改、能删</small></div>';
+    shown.forEach(function (date) {
+      var rs = byDay[date].slice().sort(function (a, b) { return (b.at || b.ts || 0) - (a.at || a.ts || 0); });
+      var inFen = 0, outFen = 0, rows = [], group = {}, order = [];
+      rs.forEach(function (r) {
+        if (r.type === 'sale') {
+          var g = group[r.skuId];
+          if (!g) { g = group[r.skuId] = { r: r, qty: 0, fen: 0, n: 0 }; order.push(g); }
+          g.qty += r.qty; g.fen += r.qty * r.priceFen; g.n++;
+          inFen += r.qty * r.priceFen;
+        }
+      });
+      // 先放卖的（按规格合并，和首页一样的顺序：商品先后、规格从便宜到贵），再放补记的营业额、盘点，最后是买的
+      order.sort(function (a, b) { return rank[a.r.skuId] - rank[b.r.skuId]; });
+      order.forEach(function (g) {
+        var unit = A.unitOfProduct(g.r.productId);
+        rows.push('<div class="list-item tap" data-dsale="' + date + '|' + esc(g.r.skuId) + '" role="button" tabindex="0">' +
+          bubble(window.Icons.forProduct(g.r.productName), 'r') +
+          '<div class="li-main"><span class="li-t">' + esc(skuLabel(g.r)) + '</span><span class="li-s">' + g.qty + ' ' + esc(unit) + (g.n !== g.qty ? ' · ' + g.n + ' 笔' : '') + '</span></div>' +
+          amtHtml(g.fen, true) + '<span class="chev">' + ic('down', 18) + '</span></div>');
+      });
+      rs.forEach(function (r) {
+        if (r.type === 'extra') {
+          inFen += r.amountFen;
+          rows.push('<div class="list-item tap" data-dedit="' + r.id + '" role="button" tabindex="0">' + bubble(PICON[r.session] || 'pen', 'o') +
+            '<div class="li-main"><span class="li-t">登记营业额' + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span><span class="li-s">' + (PNAME[r.session] || '') + '</span></div>' +
+            amtHtml(r.amountFen, true) + xBtn(r.id) + '</div>');
+        } else if (r.type === 'stock') {
+          var sold = stockSold(r), fen = sold * (r.priceFen || 0);
+          inFen += fen;
+          rows.push('<div class="list-item tap" data-dstock="' + r.id + '" role="button" tabindex="0">' + bubble(window.Icons.forProduct(r.productName || ''), 'y') +
+            '<div class="li-main"><span class="li-t">' + esc(skuLabel(r)) + '</span><span class="li-s">' + (PNAME[r.session] ? PNAME[r.session] + ' · ' : '') + '带 ' + (r.brought || 0) + ' 剩 ' + (r.left || 0) + ' · 卖了 ' + sold + ' ' + esc(A.unitOfProduct(r.productId)) + '</span></div>' +
+            amtHtml(fen, true) + '<span class="chev">' + ic('down', 18) + '</span></div>');
+        }
+      });
+      rs.forEach(function (r) {
+        if (r.type !== 'purchase') return;
+        outFen += r.amountFen;
+        var cat = A.PURCHASE_CATS.filter(function (c) { return c[0] === r.category; })[0] || ['other', '', 'pen'];
+        var sub = r.oneTime ? '一次性' : r.productName ? '算给' + r.productName : '';
+        rows.push('<div class="list-item tap" data-dedit="' + r.id + '" role="button" tabindex="0">' + bubble(cat[2], 's') +
+          '<div class="li-main"><span class="li-t">' + esc(A.catName(r.category)) + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span>' +
+          (sub ? '<span class="li-s">' + esc(sub) + '</span>' : '') + '</div>' +
+          amtHtml(r.amountFen, false) + xBtn(r.id) + '</div>');
+      });
+      html += '<div class="card life-day biz-day"><div class="ld-head"><span>' + dateLabel(date) + '</span><span class="ld-sum">' +
+        (inFen ? '<em class="up">收 ' + yuan(inFen) + '</em>' : '') + (outFen ? '<em>支 ' + yuan(outFen) + '</em>' : '') + '</span></div>' +
+        rows.join('') + '</div>';
+    });
+    if (dates.length > shown.length) html += '<button class="fold" data-dmore="1">再看 ' + Math.min(7, dates.length - shown.length) + ' 天' + ic('down', 18) + '</button>';
+    return html;
+  }
+
+  function findRec(id) { return S.get().records.filter(function (q) { return q.id === id && !q.deleted; })[0]; }
+  function delText(r) {
+    if (r.type === 'sale') return r.qty + ' ' + A.unitOfProduct(r.productId) + ' ' + skuLabel(r);
+    if (r.type === 'stock') return skuLabel(r) + '盘点';
+    if (r.type === 'purchase') return A.purchaseText(r) + ' ' + yuan(r.amountFen);
+    return '登记营业额 ' + yuan(r.amountFen);
+  }
+  function delRec(id, after) {
+    var r = findRec(id); if (!r) return;
+    var text = delText(r);
+    S.remove(id); render(); if (after) after();
+    A.toast('已删除 ' + text, 5000, { label: '撤销', fn: function () { S.restore(id); render(); if (after) after(); A.toast('已找回 ' + text); } });
+  }
+
+  // 某天某个规格卖的每一笔：几点、哪个时段、几份，可以一笔一笔删
+  function openSales(date, skuId) {
+    var list = S.get().records.filter(function (r) { return !r.deleted && r.type === 'sale' && r.date === date && r.skuId === skuId; })
+      .sort(function (a, b) { return (b.at || b.ts || 0) - (a.at || a.ts || 0); });
+    if (!list.length) { A.closeSheet(); return; }
+    var unit = A.unitOfProduct(list[0].productId), qty = 0;
+    list.forEach(function (r) { qty += r.qty; });
+    var html = '<h3>' + dateLabel(date) + ' · ' + esc(skuLabel(list[0])) + '</h3>' +
+      '<div class="dd-sub">一共 ' + qty + ' ' + esc(unit) + '，' + list.length + ' 笔。多记了就删掉那一笔</div>' +
+      '<div class="sale-list">' + list.map(function (r) {
+        var k = PNAME[r.session] ? r.session : 'pm';
+        return '<div class="list-item"><div class="li-main"><span class="li-t">' + r.qty + ' ' + esc(unit) + '</span>' +
+          '<span class="li-s"><span class="per-tag per-' + k + '">' + PNAME[k] + '</span>' + (r.noTime ? '补记' : A.hhmm(r.at || r.ts)) + '</span></div>' +
+          '<span class="amt">' + yuan(r.qty * r.priceFen) + '</span>' +
+          '<button class="x" data-sdel="' + r.id + '" aria-label="删除这一笔">' + ic('x', 18) + '</button></div>';
+      }).join('') + '</div>' +
+      '<button class="btn btn-ghost big wide" id="salesClose">关闭</button>';
+    A.openSheet(html);
+    $('salesClose').onclick = A.closeSheet;
+    $('sheet').querySelector('.sale-list').onclick = function (e) {
+      var b = e.target.closest('[data-sdel]'); if (!b) return;
+      delRec(b.dataset.sdel, function () { if ($('salesClose')) openSales(date, skuId); });
+    };
+  }
+
+  // 改盘点：带了几个、剩下几个
+  function openStock(id) {
+    var r = findRec(id); if (!r) return;
+    var unit = A.unitOfProduct(r.productId);
+    A.openSheet('<h3>' + dateLabel(r.date) + ' · ' + esc(skuLabel(r)) + '</h3>' +
+      '<div class="row2 stk-edit"><label>带了几' + esc(unit) + '<input id="skB" inputmode="numeric" autocomplete="off" value="' + (r.brought || 0) + '"></label>' +
+      '<label>剩下几' + esc(unit) + '<input id="skL" inputmode="numeric" autocomplete="off" value="' + (r.left || 0) + '"></label></div>' +
+      '<div class="row2"><button class="btn btn-ghost big" id="skDel">删掉这条</button><button class="btn btn-red big" id="skOk">改好了</button></div>');
+    $('skDel').onclick = function () { A.closeSheet(); delRec(id); };
+    $('skOk').onclick = function () {
+      var b = Number($('skB').value), l = Number($('skL').value);
+      if (!(b >= 0) || !(l >= 0) || Math.floor(b) !== b || Math.floor(l) !== l) { A.toast('请填整数'); return; }
+      if (l > b) { A.toast('剩下的不能比带的多'); return; }
+      var back = { brought: r.brought, left: r.left };
+      S.update(id, { brought: b, left: l }); A.closeSheet(); render();
+      A.toast('改好了：卖了 ' + (b - l) + ' ' + unit, 5000, { label: '撤销', fn: function () { S.update(id, back); render(); A.toast('已改回原来的'); } });
+    };
+  }
+
   // ---------- 没出摊的日子（日历上写“休”的） ----------
   function openRestDay(date) {
     var r = St.restOn(date); if (!r) return;
@@ -390,13 +527,27 @@
     var v = e.target.closest('[data-view]');
     if (v) { state.view = v.dataset.view; render(); return; }
     var m = e.target.closest('[data-mon]');
-    if (m && !m.disabled) { state.month = C.shiftMonth(state.month, Number(m.dataset.mon)); render(); return; }
+    if (m && !m.disabled) { state.month = C.shiftMonth(state.month, Number(m.dataset.mon)); state.dn = 7; render(); return; }
     var dy = e.target.closest('[data-day]');
     if (dy) { openDay(dy.dataset.day); return; }
     var rd = e.target.closest('[data-rday]');
     if (rd) { openRestDay(rd.dataset.rday); return; }
     var bl = e.target.closest('[data-blank]');
     if (bl) { St.openRest(bl.dataset.blank, function () { render(); }); return; }
+    // 明细
+    if (e.target.closest('[data-dmore]')) { state.dn += 7; render(); return; }
+    var xd = e.target.closest('[data-bdel]');
+    if (xd) { delRec(xd.dataset.bdel); return; }
+    var ds = e.target.closest('[data-dsale]');
+    if (ds) { var pr = ds.dataset.dsale.split('|'); openSales(pr[0], pr[1]); return; }
+    var dk = e.target.closest('[data-dstock]');
+    if (dk) { openStock(dk.dataset.dstock); return; }
+    var de = e.target.closest('[data-dedit]');
+    if (de) { var rec = findRec(de.dataset.dedit); if (rec) window.Life.edit(rec); return; }
+  });
+  // 用键盘（读屏）也能点开明细里的一行
+  document.getElementById('page-ledger').addEventListener('keydown', function (e) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.list-item.tap')) { e.preventDefault(); e.target.click(); }
   });
 
   window.Ledger = { render: render, openDay: openDay, book: function () { return state.book; } };

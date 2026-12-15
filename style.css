@@ -4,12 +4,12 @@
  * 原则：外框安静，颜色和分量只花在“今天赚了多少”和“目标达成”这两处。
  */
 :root {
-  --bg: #f6f1ea;
+  --bg: #f1e8dc;
   --card: #ffffff;
-  --line: #ece2d6;
+  --line: #e9ddcd;
   --chip: #f8f3ec;
   --ink: #2b1d16;
-  --muted: #8c7b70;
+  --muted: #74635a;
   --red: #c8302a;
   --red-deep: #9e211c;
   --red-soft: #fbede9;
@@ -56,6 +56,8 @@ main { padding: 4px 16px 16px; max-width: 560px; margin: 0 auto; }
   border-radius: var(--r-card);
   padding: 16px;
   margin-bottom: 12px;
+  /* 卡片比底色亮、带一点点影子：一个模块一张卡，一眼分得开 */
+  box-shadow: 0 1px 2px rgba(80, 45, 20, .05), 0 6px 16px -8px rgba(80, 45, 20, .14);
 }
 .card-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; margin-bottom: 12px; }
 .card-title small, .card-title .muted { font-weight: 400; font-size: 14px; color: var(--muted); }
@@ -958,3 +960,37 @@ button.cal-d.blank { cursor: pointer; }
 .bd-card .cmp-col { position: relative; }
 .bd-card .cmp-col .bd-best { position: absolute; top: -7px; right: 6px; margin: 0; }
 .bd-card .cmp-col:has(.bd-best) { box-shadow: inset 0 0 0 2px var(--red); }
+
+/* ---------- v16 账本明细：点一笔能改、能删 ---------- */
+.list-item.tap { cursor: pointer; }
+.list-item.tap:active { background: var(--chip); }
+.list-item .chev { color: var(--muted); display: flex; width: 40px; justify-content: center; }
+.list-item .chev .ic { transform: rotate(-90deg); }
+#dayDetail { margin-top: 24px; }
+.sale-list { margin: 4px 0 14px; max-height: 56vh; overflow-y: auto; }
+.sale-list .li-s { gap: 6px; }
+.sale-list .per-tag { pointer-events: none; }
+.stk-edit label { display: flex; flex-direction: column; gap: 6px; font-size: 15px; color: var(--muted); }
+.stk-edit input { height: 52px; border-radius: 14px; border: 1px solid var(--line); background: var(--chip); padding: 0 14px; font-size: 20px; color: var(--ink); }
+.stk-edit + .row2 { margin-top: 14px; }
+.en-title { flex: 1; font-size: 19px; font-weight: 700; margin-right: 54px; text-align: center; }
+.en-title small { margin-left: 8px; font-size: 14px; font-weight: 400; color: var(--muted); }
+.keys .k-del { font-size: 18px; color: var(--red); }
+
+/* ---------- v16 模块分区：同一件事框在同一张卡片里 ---------- */
+.sell-card { padding: 14px 8px 10px; }
+.sell-card .sku-grid { gap: 8px; }
+.sell-card .sku-tile { padding: 10px 6px 8px; }
+.sell-card .prod-name { margin-left: 6px; }
+.sell-card .sell-head { margin: 0 4px; }
+.sell-card .prod-row { margin-top: 12px; }
+.sell-card .sku-tile { background: var(--chip); border-color: #efe5d8; }
+.sell-card .gear { background: var(--chip); }
+.sell-more { margin: 12px 0 0; }
+.sell-more .btn { background: var(--chip); }
+#stallBar + .sell-card { margin-top: 0; }
+.buy-card { padding-bottom: 6px; }
+.buy-card .card-title { margin-bottom: 4px; }
+.buy-card .cats { padding: 12px 0 14px; }
+.buy-list { border-top: 1px solid var(--line); padding: 0; }
+.buy-list .empty { color: var(--muted); }

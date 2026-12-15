@@ -29,12 +29,13 @@
       <!-- 1. 出摊状态：出摊中 · 地点 · 出摊多久 ·「收摊」；没出摊时是「开始出摊」 -->
       <div id="stallBar"></div>
 
-      <!-- 2. 卖一份，点一下 -->
-      <div id="quickButtons"></div>
-      <!-- 3. 一次记好几份 / 直接登记营业额 -->
-      <div class="row2">
-        <button class="btn btn-ghost" id="btnBatch"><i data-icon="stack"></i>一次记好几份</button>
-        <button class="btn btn-ghost" id="btnExtra"><i data-icon="pen"></i>直接登记营业额</button>
+      <!-- 2. 卖一份，点一下 + 3. 一次记好几份 / 直接登记营业额：同一个模块，框在一张卡片里 -->
+      <div class="card sell-card">
+        <div id="quickButtons"></div>
+        <div class="row2 sell-more">
+          <button class="btn btn-ghost" id="btnBatch"><i data-icon="stack"></i>一次记好几份</button>
+          <button class="btn btn-ghost" id="btnExtra"><i data-icon="pen"></i>直接登记营业额</button>
+        </div>
       </div>
 
       <!-- 4. 今天卖的（最近 3 条，其余折叠） -->
@@ -47,9 +48,11 @@
       <div class="card" id="stockCard"></div>
 
       <!-- 7. 今天买东西 -->
-      <div class="sec"><span>今天买东西</span><small>点一下记一笔</small></div>
-      <div class="card cats" id="purchaseButtons"></div>
-      <div class="card list-card" id="purchaseList"></div>
+      <div class="card buy-card">
+        <div class="card-title"><i data-icon="cart"></i>今天买东西<small>点一下记一笔</small></div>
+        <div class="cats" id="purchaseButtons"></div>
+        <div class="list-card buy-list" id="purchaseList"></div>
+      </div>
     </section>
 
     <!-- ========== 看板（原来的估算 / 计算器）：怎么摆更赚钱 + 算一算 ========== -->

@@ -87,6 +87,15 @@
     opt = opt || {};
     E = { book: opt.book || 'life', dir: 'out', cat: null, expr: '', date: A.today(), note: '', who: '', forPid: null };
     pickDefaultCat();
+    var r = opt.edit;
+    if (r) {
+      // 改一笔：把原来的金额、分类、日期、备注都填好；记的是哪种账不能换（要换就删了重记）
+      E.editId = r.id; E.expr = C.fmt(r.amountFen); E.date = r.date; E.note = r.note || '';
+      if (r.type === 'life') { E.book = 'life'; E.dir = C.isLoan(r) ? 'loan' : (r.dir === 'in' ? 'in' : 'out'); E.cat = r.cat; E.who = r.who || ''; }
+      else if (r.type === 'purchase') { E.book = 'biz'; E.dir = 'out'; E.cat = r.category; E.forPid = r.oneTime ? '__once' : (r.productId || ''); }
+      else if (r.type === 'extra') { E.book = 'biz'; E.dir = 'in'; E.cat = r.session || 'pm'; }
+      E.old = JSON.parse(JSON.stringify(r));
+    }
     var box = document.createElement('div');
     box.className = 'entry'; box.id = 'entry';
     box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', '记一笔');
@@ -117,16 +126,19 @@
     var html =
       '<div class="en-head">' +
         '<button class="en-close" id="enClose" aria-label="关闭">' + ic('x', 22) + '</button>' +
+        (E.editId ? '<div class="en-title">改一笔<small>' + (E.book === 'biz' ? '经营账本' : '生活账本') + '</small></div>' :
         '<div class="en-book" role="tablist" aria-label="记到哪个账本">' +
           '<button data-book="life" role="tab" aria-selected="' + (E.book === 'life') + '"' + (E.book === 'life' ? ' class="on"' : '') + '>生活账本</button>' +
           '<button data-book="biz" role="tab" aria-selected="' + (E.book === 'biz') + '"' + (E.book === 'biz' ? ' class="on"' : '') + '>经营账本</button>' +
-        '</div>' +
+        '</div>') +
       '</div>' +
+      // 改一笔时：生活账的支出和收入可以互换（记反了），借还和经营账不换
+      (E.editId && (E.book === 'biz' || E.dir === 'loan') ? '' :
       '<div class="en-dir" role="tablist" aria-label="支出还是收入">' +
         '<button data-dir="out" role="tab" aria-selected="' + (E.dir === 'out') + '"' + (E.dir === 'out' ? ' class="on"' : '') + '>' + (E.book === 'biz' ? '进货花钱' : '支出') + '</button>' +
         '<button data-dir="in" role="tab" aria-selected="' + (E.dir === 'in') + '"' + (E.dir === 'in' ? ' class="on"' : '') + '>' + (E.book === 'biz' ? '营业额' : '收入') + '</button>' +
-        (E.book === 'life' ? '<button data-dir="loan" role="tab" aria-selected="' + (E.dir === 'loan') + '"' + (E.dir === 'loan' ? ' class="on"' : '') + '>借还</button>' : '') +
-      '</div>' +
+        (E.book === 'life' && !E.editId ? '<button data-dir="loan" role="tab" aria-selected="' + (E.dir === 'loan') + '"' + (E.dir === 'loan' ? ' class="on"' : '') + '>借还</button>' : '') +
+      '</div>') +
       (E.dir === 'loan' ? loanGrid() :
       '<div class="en-cats' + (cats.length <= 6 ? ' few' : '') + '" id="enCats">' + cats.map(function (c) {
         return '<button class="en-cat' + (c[0] === E.cat ? ' on' : '') + '" data-cat="' + c[0] + '" aria-pressed="' + (c[0] === E.cat) + '">' +
@@ -150,8 +162,8 @@
         '<div class="keys" id="enKeys">' +
           ['1', '2', '3', 'del', '4', '5', '6', '+', '7', '8', '9', '-', 'again', '0', '.', 'ok'].map(function (k) {
             if (k === 'del') return '<button data-k="del" aria-label="删掉一位">' + ic('del', 26) + '</button>';
-            if (k === 'again') return '<button data-k="again" class="k-again">再记</button>';
-            if (k === 'ok') return '<button data-k="ok" class="k-ok">完成</button>';
+            if (k === 'again') return E.editId ? '<button data-k="delete" class="k-del">删除</button>' : '<button data-k="again" class="k-again">再记</button>';
+            if (k === 'ok') return '<button data-k="ok" class="k-ok">' + (E.editId ? '改好了' : '完成') + '</button>';
             if (k === '-') return '<button data-k="-" aria-label="减">−</button>';
             if (k === '+') return '<button data-k="+" aria-label="加">+</button>';
             return '<button data-k="' + k + '">' + k + '</button>';
@@ -259,6 +271,7 @@
     if (isNaN(fen) || fen <= 0) { A.toast(E.expr ? '算出来要大于 0 才能记' : '先按数字填金额'); return; }
     var note = E.note.trim();
     var c = findCat(E.book, E.dir, E.cat);
+    if (E.editId) { saveEdit(fen, note, c); return; }
     var name = c[1], tail = E.date === A.today() ? '' : '（记到 ' + dateLabel(E.date) + '）';
     if (E.dir === 'loan') {
       var who = E.who.trim();
@@ -295,6 +308,49 @@
     else close();
   }
 
+  // ---------- 改一笔 / 删一笔（从账本明细点进来） ----------
+  function editText(r) {
+    if (r.type === 'purchase') return A.purchaseText(r) + ' ' + yuan(r.amountFen);
+    if (r.type === 'extra') return (A.SESSION_NAME[r.session] || '') + '营业额 ' + yuan(r.amountFen);
+    var c = findCat('life', r.dir === 'in' ? 'in' : 'out', r.cat);
+    return (C.isLoan(r) ? loanPhrase(r.cat, r.who) : c[1]) + (r.note ? '·' + r.note : '') + ' ' + yuan(r.amountFen);
+  }
+  function saveEdit(fen, note, c) {
+    var old = E.old, patch = { amountFen: fen, date: E.date, note: note };
+    if (old.type === 'life') {
+      if (E.dir === 'loan') {
+        var who = E.who.trim();
+        if (!who) { A.toast('请写上是谁'); $('enNote').focus(); return; }
+        patch.who = who; patch.note = ''; patch.dir = loanDir(c[0]);
+      } else patch.dir = E.dir;
+      patch.cat = c[0];
+    } else if (old.type === 'purchase') {
+      if (c[0] === 'other' && !note) { A.toast('请在备注里写一下买了什么'); $('enNote').focus(); return; }
+      var pr = A.settings().products.filter(function (p) { return p.id === E.forPid; })[0];
+      patch.category = c[0]; patch.oneTime = E.forPid === '__once';
+      patch.productId = pr ? pr.id : ''; patch.productName = pr ? pr.name : '';
+    } else if (old.type === 'extra') {
+      patch.session = c[0]; patch.periodManual = true;
+    }
+    // 撤销用：把这些字段改回原来的样子（原来没有的字段就删掉）
+    var back = {};
+    Object.keys(patch).forEach(function (k) { back[k] = old[k]; });
+    var id = E.editId;
+    S.update(id, patch);
+    var now = S.get().records.filter(function (q) { return q.id === id; })[0];
+    close(); A.refresh();
+    A.toast('改好了：' + editText(now), 5000, { label: '撤销', fn: function () { S.update(id, back); A.refresh(); A.toast('已改回原来的'); } });
+  }
+  function deleteEdit() {
+    var id = E.editId, r = S.get().records.filter(function (q) { return q.id === id; })[0];
+    close();
+    if (!r) return;
+    var text = editText(r);
+    S.remove(id); A.refresh();
+    A.toast('已删除 ' + text, 5000, { label: '撤销', fn: function () { S.restore(id); A.refresh(); A.toast('已找回 ' + text); } });
+  }
+  function edit(r) { open({ edit: r }); }
+
   document.addEventListener('click', function (e) {
     var box = $('entry'); if (!box || !box.contains(e.target) || !E) return;
     var b;
@@ -321,6 +377,7 @@
       var k = b.dataset.k;
       if (k === 'ok') save(false);
       else if (k === 'again') save(true);
+      else if (k === 'delete') deleteEdit();
       else press(k);
     }
   });
@@ -416,7 +473,7 @@
         (d.inFen ? '<em class="up">收 ' + yuan(d.inFen) + '</em>' : '') + (d.outFen ? '<em>支 ' + yuan(d.outFen) + '</em>' : '') + '</span></div>' +
         d.items.map(function (r) {
           var c = findCat('life', r.dir === 'in' ? 'in' : 'out', r.cat), loan = C.isLoan(r);
-          return '<div class="list-item">' + catBubble(c, 20) +
+          return '<div class="list-item tap" data-ledit="' + r.id + '" role="button" tabindex="0" aria-label="改这一笔">' + catBubble(c, 20) +
             '<div class="li-main"><span class="li-t">' + esc(loan ? loanPhrase(r.cat, r.who) : c[1]) + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span>' +
             (loan ? '<span class="li-s">不计收支</span>' : '') + '</div>' +
             '<span class="amt' + (loan ? ' loan' : r.dir === 'in' ? ' up' : '') + '">' + (r.dir === 'in' ? '+' : '-') + C.fmt(r.amountFen) + '</span>' +
@@ -533,8 +590,11 @@
       S.remove(id);
       window.Ledger.render();
       A.toast('已删除 ' + text, 5000, { label: '撤销', fn: function () { S.restore(id); window.Ledger.render(); A.toast('已找回 ' + text); } });
+      return;
     }
+    var ed = e.target.closest('[data-ledit]');
+    if (ed) { var rr = S.get().records.filter(function (q) { return q.id === ed.dataset.ledit && !q.deleted; })[0]; if (rr) edit(rr); }
   });
 
-  window.Life = { open: open, close: close, renderLedger: renderLedger, monthBars: monthBars, LIFE: LIFE };
+  window.Life = { open: open, close: close, edit: edit, renderLedger: renderLedger, monthBars: monthBars, LIFE: LIFE };
 })();
