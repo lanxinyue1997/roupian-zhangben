@@ -25,6 +25,26 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   const b = await chromium.launch({ args: ['--lang=zh-CN'], env: Object.assign({}, process.env, { LANG: 'zh_CN.UTF-8', LANGUAGE: 'zh_CN' }) });
   const ctx = await b.newContext({ viewport: { width: 540, height: 960 }, deviceScaleFactor: 2, acceptDownloads: true, locale: 'zh-CN' });
   const page = await ctx.newPage();
+  // 第 11 课的 AI 记账：用假的 DeepSeek 回话（不联网、不用真钥匙）
+  await ctx.route('https://api.deepseek.com/**', async route => {
+    const req = route.request();
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'POST,OPTIONS' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const body = JSON.parse(req.postData() || '{}');
+    let content = '好';
+    if (body.max_tokens !== 5) {
+      const said = (body.messages[1].content.split('这次用户说：')[1] || '');
+      let out = { reply: '好的。', items: [] };
+      if (/卖了/.test(said)) out = { reply: '记好了，一共两笔。', items: [{ kind: 'sale', sku: 's2', qty: 5, period: 'am' }, { kind: 'purchase', cat: 'seasoning', amount: 8, note: '葱' }] };
+      else if (/赚了多少/.test(said)) {
+        const m = body.messages[0].content.match(/今天摊上：营业额 ([^，]+)，买东西 ([^，]+)，经营利润 ([^，\n]+)/);
+        out = { reply: m ? '今天营业额 ' + m[1] + '，买东西花了 ' + m[2] + '，赚了 ' + m[3] + '。' : '今天还没记账。', items: [] };
+      }
+      content = JSON.stringify(out);
+      await wait(1100);
+    }
+    return route.fulfill({ status: 200, headers: Object.assign({ 'Content-Type': 'application/json' }, cors), body: JSON.stringify({ choices: [{ message: { role: 'assistant', content } }] }) });
+  });
   page.on('pageerror', e => console.log('PAGEERR', e.message));
   await page.clock.install({ time: new Date('2026-12-08T10:20:00') });
   await page.goto('http://localhost:8766/stage.html');
@@ -88,6 +108,7 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await say('打开账本，第一页就是「今日」', 0); await spot('.tabbar [data-page=today]', 2600, 2);
   await say('最上面是*「开始出摊」*，|下一课细说', 0); await spot('#stallBar .start-btn', 2600); await clear();
   await say('今天不摆了？|点下面的「今天不出摊」，选个原因', 0); await spot('#stallBar .rest-link', 3200, 6); await clear();
+  await say('红色这条是 *AI 记账*，|说一句话就能记，第 11 课教', 0); await spot('#aiEntry', 3200, 4); await clear();
   await scrollTo('#board', 'start');
   await say('往下翻，「今日概况」里|是今天*赚了多少钱*', 0); await spot('#board .hero-card', 3400);
   await say('下面是每样东西*卖了几份*', 0); await spot('#board .pchips', 3000);
@@ -270,11 +291,43 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await scrollTop(); await tap('[data-lmode=month]', { hint: 300, after: 300 });
   await tap('.book-seg [data-book=biz]', { hint: 300, after: 300 });
 
+  // 第 11 课：AI 记账
+  await chapter(11, 'AI 记账：说一句就记上', '不想点按钮？直接说');
+  await tap('.tabbar [data-page=today]', { hint: 600, after: 700 }); await scrollTop();
+  await say('首页上面这条红色的，|就是 *AI 记账*', 0); await spot('#aiEntry', 2800, 4); await clear();
+  await tap('#aiEntry', { after: 900 });
+  await say('第一次用，要先填一个|DeepSeek 的*钥匙*', 0); await spot('#aiPage .ai-steps', 3400, 6);
+  await say('照这几步，在 DeepSeek 官网|注册、充一点钱、复制钥匙', 3600); await clear();
+  await tap('#aiKey', { after: 300 }); await frame.fill('#aiKey', 'sk-jiaocheng0yanshi0yong'); ev('key'); await wait(700);
+  await say('粘贴进来，点*「保存并试一下」*', 0); await wait(600); await tap('#aiKeyOk', { after: 1500 });
+  await say('连上了就能说话记账，|这一步*只要弄一次*', 3000);
+  await say('点输入法上的*话筒*直接说，|这里用打字演示', 0); await wait(600);
+  await tap('#aiText', { after: 300 }); await type('早市卖了5碗中碗，买葱花了8块', 170); await wait(500);
+  await tap('#aiSend', { after: 2300 });
+  await say('一句话，*两笔都记上了*', 0); await spot('#aiBody .ai-msg:last-child .ai-recs', 3200, 6); await clear();
+  await say('卖的按店里定的价，|记到摊上', 0); await spot('#aiBody .ai-msg:last-child .ai-rec:nth-child(1)', 3000, 4); await clear();
+  await say('记错了？点*「改」*', 0); await wait(600);
+  await tap('#aiBody .ai-msg:last-child .ai-rec:nth-child(1) [data-aiedit]', { after: 900 });
+  await tap('#aiQty', { after: 200 }); await frame.fill('#aiQty', ''); await type('6', 300);
+  await say('改成 6 碗，点「改好了」', 0); await wait(800); await tap('#aiQok', { after: 1300 });
+  await say('多记了就点*「删」*', 0); await wait(600);
+  await tap('#aiBody .ai-msg:last-child .ai-rec:nth-child(2) [data-aidel]', { after: 900 });
+  await say('点错了，|点「找回来」就回来了', 0); await spot('#aiBody .ai-rec.gone', 2400, 4); await clear();
+  await tap('#aiBody [data-aiundo]', { after: 1000 });
+  await say('还能问它，|比如「今天赚了多少」', 0); await wait(600);
+  await tap('#aiText', { after: 300 }); await type('今天赚了多少', 200); await wait(400);
+  await tap('#aiSend', { after: 2300 });
+  await spot('#aiBody .ai-msg:last-child .ai-bub', 3200, 4); await clear();
+  await say('不想说话，点*「手动记一笔」*，|跟红色「+」一样', 0); await spot('#aiPage [data-aimanual]', 3200, 4); await clear();
+  await say('说的话会发给 DeepSeek 帮忙听懂，|钥匙只存在这部手机里', 3800);
+  await tap('#aiBack', { after: 900 });
+  await say('AI 记的账，账本里都有，|也能在明细里改、删', 3400);
+
   // 片尾
   await say('', 0); await page.evaluate(() => head('使用教程', '摆摊账本'));
   await page.evaluate(() => card('<div class="bowl" style="width:150px;height:150px">' + Icons.mascot(116) + '</div><div class="h" style="font-size:46px">记住三件事</div>' +
     '<ol><li><i>1</i>出摊、收摊，点一下</li><li><i>2</i>卖一份，点一下</li><li><i>3</i>买东西记一笔，晚上存一份</li></ol>'));
-  ev('whoosh'); ev('chapter', { n: 11, title: '片尾' }); await wait(900); ev('ding'); await wait(5200);
+  ev('whoosh'); ev('chapter', { n: 12, title: '片尾' }); await wait(900); ev('ding'); await wait(5200);
   ev('end');
   await cdp.send('Page.stopScreencast');
   await wait(300);
