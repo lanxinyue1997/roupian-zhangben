@@ -320,8 +320,8 @@
     return S.get().records.filter(function (r) { return !r.deleted && DTYPE[r.type] && r.date && r.date.slice(0, 7) === ym; });
   }
   function detailList(st) {
-    var ym = state.month, list = recsOfMonth(ym);
-    if (!list.length) return '';
+    var ym = state.month, list = recsOfMonth(ym), td = A.bizToday(), thisMonth = td.slice(0, 7) === ym;
+    if (!list.length && !thisMonth) return '';
     var byDay = {};
     list.forEach(function (r) { (byDay[r.date] = byDay[r.date] || []).push(r); });
     var dates = Object.keys(byDay).sort().reverse();
@@ -332,6 +332,9 @@
     });
     list.forEach(function (r) { if (r.type === 'sale' && rank[r.skuId] === undefined) rank[r.skuId] = ri++; });
     var html = '<div class="sec" id="dayDetail"><span>' + Number(ym.slice(5)) + '月明细</span><small>点一笔能改、能删</small></div>';
+    // 今天还没记账，也放一张「今天」，免得以为今天的账不在这里
+    if (thisMonth && !byDay[td]) html += '<div class="card life-day biz-day today-day"><div class="ld-head"><span><b class="ld-today">今天</b>' + dateLabel(td) + '</span></div>' +
+      '<p class="ld-empty">今天还没记账，记了就会出现在这里</p></div>';
     shown.forEach(function (date) {
       var rs = byDay[date].slice().sort(function (a, b) { return (b.at || b.ts || 0) - (a.at || a.ts || 0); });
       var inFen = 0, outFen = 0, rows = [], group = {}, order = [];
@@ -376,7 +379,7 @@
           (sub ? '<span class="li-s">' + esc(sub) + '</span>' : '') + '</div>' +
           amtHtml(r.amountFen, false) + xBtn(r.id) + '</div>');
       });
-      html += '<div class="card life-day biz-day"><div class="ld-head"><span>' + dateLabel(date) + '</span><span class="ld-sum">' +
+      html += '<div class="card life-day biz-day' + (date === td ? ' today-day' : '') + '"><div class="ld-head"><span>' + (date === td ? '<b class="ld-today">今天</b>' : '') + dateLabel(date) + '</span><span class="ld-sum">' +
         (inFen ? '<em class="up">收 ' + yuan(inFen) + '</em>' : '') + (outFen ? '<em>支 ' + yuan(outFen) + '</em>' : '') + '</span></div>' +
         rows.join('') + '</div>';
     });

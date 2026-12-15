@@ -1020,7 +1020,7 @@ body.ai-open { overflow: hidden; }
 .ai-msg.me { justify-content: flex-end; }
 .ai-av { flex: none; width: 38px; height: 38px; border-radius: 50%; background: #fff; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; }
 .ai-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-.ai-bub { max-width: 86%; background: var(--card); border: 1px solid var(--line); border-radius: 4px 18px 18px 18px; padding: 10px 14px; font-size: 16px; line-height: 1.55; }
+.ai-bub { white-space: pre-line; max-width: 86%; background: var(--card); border: 1px solid var(--line); border-radius: 4px 18px 18px 18px; padding: 10px 14px; font-size: 16px; line-height: 1.55; }
 .ai-msg.me .ai-bub { background: var(--red); border-color: var(--red); color: #fff; border-radius: 18px 4px 18px 18px; }
 .ai-bub.err { background: #fff7f5; border-color: #f0c9c2; }
 .ai-bub.warn { background: var(--gold-soft); border-color: #efd9a8; font-size: 15px; }
@@ -1070,3 +1070,8 @@ body.ai-open { overflow: hidden; }
 .ai-adv { margin-top: 12px; font-size: 15px; }
 .ai-adv summary { color: var(--muted); cursor: pointer; padding: 6px 0; }
 .ai-adv .field input { font-size: 15px; }
+
+.ai-setup textarea, #aiCard textarea { width: 100%; resize: vertical; border-radius: 12px; border: 1px solid var(--line); background: var(--chip); padding: 10px 12px; font: inherit; font-size: 16px; color: var(--ink); }
+.ld-today { display: inline-block; margin-right: 6px; padding: 1px 8px; border-radius: 999px; background: var(--red); color: #fff; font-size: 13px; font-weight: 600; vertical-align: 1px; }
+.today-day { border: 1.5px solid #f0c9c2; }
+.ld-empty { margin: 4px 0 2px; color: var(--muted); font-size: 15px; }

@@ -99,3 +99,74 @@ test('AI 记账：说明书里有商品编号、价格、今天日期和时段',
   assert.match(s, /今天营业额 ¥52/);
   assert.match(s, /JSON/);
 });
+
+// ---- v18：小管家能删、能改、能整理货架 ----
+const ctx2 = Object.assign({}, ctx, {
+  recIds: {
+    r_a: { type: 'sale' }, r_b: { type: 'purchase' }, r_c: { type: 'life', dir: 'out', cat: 'veg' },
+    r_d: { type: 'extra' }, r_e: { type: 'life', dir: 'in', cat: 'borrow' }
+  }
+});
+
+test('小管家删账：只能删给它看过的那几笔', () => {
+  const r = Ai.normalize({ items: [{ kind: 'del', id: 'r_a' }, { kind: 'del', id: 'r_zzz' }, { kind: 'del' }] }, ctx2);
+  assert.deepEqual(r.items, [{ kind: 'del', id: 'r_a' }]);
+  assert.equal(r.skipped.length, 2);
+  const many = Ai.normalize({ items: Array.from({ length: 35 }, () => ({ kind: 'del', id: 'r_a' })) }, ctx2);
+  assert.equal(many.items.length, 30);
+});
+
+test('小管家改账：只改说了的；卖的改份数，买的改金额；乱改的不改', () => {
+  const r = Ai.normalize({ items: [
+    { kind: 'edit', id: 'r_a', qty: 6, period: 'noon' },
+    { kind: 'edit', id: 'r_b', amount: '180元', note: '五花肉', cat: 'meat' },
+    { kind: 'edit', id: 'r_c', cat: 'food' },
+    { kind: 'edit', id: 'r_a', amount: 50 },
+    { kind: 'edit', id: 'r_b', qty: 3 },
+    { kind: 'edit', id: 'r_c', cat: 'salary' },
+    { kind: 'edit', id: 'r_d' },
+    { kind: 'edit', id: 'r_d', date: '2027-01-01' }
+  ] }, ctx2);
+  assert.deepEqual(r.items, [
+    { kind: 'edit', id: 'r_a', patch: { qty: 6, session: 'noon', periodManual: true } },
+    { kind: 'edit', id: 'r_b', patch: { amountFen: 18000, note: '五花肉', category: 'meat' } },
+    { kind: 'edit', id: 'r_c', patch: { cat: 'food' } }
+  ]);
+  assert.equal(r.skipped.length, 5);
+});
+
+test('小管家改账：卖的改到别的日子，就不再算在原来那一趟里', () => {
+  const r = Ai.normalize({ items: [{ kind: 'edit', id: 'r_a', date: '2026-12-07' }] }, ctx2);
+  assert.deepEqual(r.items[0].patch, { date: '2026-12-07', trip: '', noTime: true, periodManual: true });
+});
+
+test('整理货架：改价格、加规格、加商品，重名和乱价不做', () => {
+  const r = Ai.normalize({ items: [
+    { kind: 'price', sku: 's2', price: 14 },
+    { kind: 'price', sku: 's2', price: 0 },
+    { kind: 'price', name: '豆浆', price: 3 },
+    { kind: 'addSku', product: 'p1', name: '特大碗', price: 20 },
+    { kind: 'addSku', product: 'p1', name: '中碗', price: 20 },
+    { kind: 'addProduct', name: '豆浆', unit: '杯', sizes: [{ name: '默认', price: 3 }] },
+    { kind: 'addProduct', name: '馄饨', unit: '碗', sizes: [{ name: '小碗', price: 8 }, { name: '大碗', price: 'abc' }] },
+    { kind: 'addProduct', name: '小笼包', price: 8 },
+    { kind: 'addProduct', name: '茶叶蛋', price: 2.5 }
+  ] }, ctx2);
+  assert.deepEqual(r.items, [
+    { kind: 'price', productId: 'p1', skuId: 's2', priceFen: 1400 },
+    { kind: 'addSku', productId: 'p1', name: '特大碗', priceFen: 2000 },
+    { kind: 'addProduct', name: '豆浆', unit: '杯', skus: [{ name: '默认', priceFen: 300 }] },
+    { kind: 'addProduct', name: '茶叶蛋', unit: '份', skus: [{ name: '默认', priceFen: 250 }] }
+  ]);
+  assert.equal(r.skipped.length, 5);
+});
+
+test('说明书：称呼、家里人交代的话、看板和最近的账都写进去', () => {
+  const sp = Ai.systemPrompt(Object.assign({}, ctx2, { callName: '妈', extra: '我妈耳朵不好，字说大点', summary: '今天摊上：营业额 ¥100', board: '最值得看的：晚市更赚', recent: 'r_a|12-08 10:01|摊上|卖 中碗×1|¥13' }));
+  assert.match(sp, /称呼对方为「妈」/);
+  assert.match(sp, /我妈耳朵不好/);
+  assert.match(sp, /晚市更赚/);
+  assert.match(sp, /r_a\|12-08/);
+  assert.match(sp, /「\+」/);
+  assert.doesNotMatch(sp, /\n\n\n/);
+});
