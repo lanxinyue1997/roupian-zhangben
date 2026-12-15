@@ -39,19 +39,25 @@
   }
   function loanDir(cat) { return cat === 'borrow' || cat === 'collect' ? 'in' : 'out'; }
   var BIZ_COLOR = { meat: 'r', noodle: 'o', gas: 'y', seasoning: 'n', pack: 'b', other: 's' };
-  function bizCats(dir) {
+  function bizCats(dir, all) {
     if (dir === 'in') return [['am', '早市', 'sunrise', 'y'], ['noon', '午市', 'sun', 'o'], ['pm', '晚市', 'moon', 'p']];
-    return A.PURCHASE_CATS.map(function (c) { return [c[0], c[1], c[2], BIZ_COLOR[c[0]] || 's']; });
+    return A.buyCats(all).map(function (c) { return [c[0], c[1], c[2], BIZ_COLOR[c[0]] || 's']; });
   }
-  function catsOf(book, dir) { return book === 'life' ? LIFE[dir] : bizCats(dir); }
+  /** 一个账本一个方向的分类：自带的 + 家里人自己加的（「其他」永远在最后）。all = 连藏起来的也要（显示老账用） */
+  function catsOf(book, dir, all) {
+    if (book !== 'life') return bizCats(dir, all);
+    var base = LIFE[dir];
+    if (dir === 'loan') return base;
+    return base.slice(0, base.length - 1).concat(A.customCats(dir, all), [base[base.length - 1]]);
+  }
   function findCat(book, dir, id) {
-    var list = catsOf(book, dir);
+    var list = catsOf(book, dir, true);
     var hit = list.filter(function (c) { return c[0] === id; })[0];
     if (!hit && book === 'life') hit = LIFE.loan.filter(function (c) { return c[0] === id; })[0];
     return hit || list[list.length - 1];
   }
   function catBubble(c, size) {
-    return '<span class="cb t-' + c[3] + '">' + ic(c[2], size || 26) + '</span>';
+    return A.cb(c[2], c[3], size || 26);
   }
 
   // ---------- 日期 ----------
@@ -82,10 +88,11 @@
   // =====================================================
   var E = null;        // 正在记的这一笔
   var lastCat = {};    // 每个账本、每个方向上次选的分类
+  var lastBook = 'life';   // 上次记到哪个账本
 
   function open(opt) {
     opt = opt || {};
-    E = { book: opt.book || 'life', dir: 'out', cat: null, expr: '', date: A.today(), note: '', who: '', forPid: null };
+    E = { book: opt.book || lastBook, dir: 'out', cat: null, expr: '', date: A.today(), note: '', who: '', forPid: null };
     pickDefaultCat();
     var r = opt.edit;
     if (r) {
@@ -110,7 +117,8 @@
   }
   function pickDefaultCat() {
     var key = E.book + E.dir;
-    E.cat = lastCat[key] || catsOf(E.book, E.dir)[0][0];
+    var list = catsOf(E.book, E.dir), last = lastCat[key];
+    E.cat = last && list.some(function (c) { return c[0] === last; }) ? last : list[0][0];
     E.forPid = defaultFor();
   }
   // 经营支出默认算给谁：肉和粉面算给主打商品，其他算“通用”（和首页的规则一样）
@@ -143,7 +151,9 @@
       '<div class="en-cats' + (cats.length <= 6 ? ' few' : '') + '" id="enCats">' + cats.map(function (c) {
         return '<button class="en-cat' + (c[0] === E.cat ? ' on' : '') + '" data-cat="' + c[0] + '" aria-pressed="' + (c[0] === E.cat) + '">' +
           catBubble(c) + '<span>' + esc(c[1]) + '</span></button>';
-      }).join('') + '</div>') +
+      }).join('') +
+      (E.book === 'life' || E.dir === 'out' ? '<button class="en-cat en-add" id="enAddCat" aria-label="自己加一个分类"><span class="cb">' + ic('plus', 24) + '</span><span>添加</span></button>' : '') +
+      '</div>') +
       '<div class="en-pad">' +
         '<div class="en-amt">' +
           '<span class="en-cn" id="enCn"></span>' +
@@ -269,6 +279,7 @@
   function save(again) {
     var fen = C.evalAmount(E.expr);
     if (isNaN(fen) || fen <= 0) { A.toast(E.expr ? '算出来要大于 0 才能记' : '先按数字填金额'); return; }
+    if (!E.editId) lastBook = E.book;
     var note = E.note.trim();
     var c = findCat(E.book, E.dir, E.cat);
     if (E.editId) { saveEdit(fen, note, c); return; }
@@ -355,6 +366,15 @@
     var box = $('entry'); if (!box || !box.contains(e.target) || !E) return;
     var b;
     if (e.target.closest('#enClose')) { close(); return; }
+    if (e.target.closest('#enAddCat')) {
+      A.openCatEditor(E.book === 'biz' ? 'buy' : E.dir, function (id) {
+        if (!$('entry') || !E) return;
+        if (id) { E.cat = id; E.forPid = defaultFor(); }
+        else if (!catsOf(E.book, E.dir).some(function (c) { return c[0] === E.cat; })) pickDefaultCat();
+        draw();
+      });
+      return;
+    }
     if ((b = e.target.closest('[data-book]'))) {
       if (b.dataset.book === E.book) return;
       E.book = b.dataset.book; E.dir = 'out'; pickDefaultCat(); draw(); return;
@@ -596,5 +616,6 @@
     if (ed) { var rr = S.get().records.filter(function (q) { return q.id === ed.dataset.ledit && !q.deleted; })[0]; if (rr) edit(rr); }
   });
 
-  window.Life = { open: open, close: close, edit: edit, renderLedger: renderLedger, monthBars: monthBars, LIFE: LIFE };
+  window.Life = { open: open, close: close, edit: edit, renderLedger: renderLedger, monthBars: monthBars, LIFE: LIFE,
+    cats: function (dir) { return catsOf('life', dir); }, findCat: findCat };
 })();

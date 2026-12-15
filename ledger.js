@@ -311,7 +311,7 @@
   //  卖的按规格合成一行（一天几十碗），点开再一笔一笔删；买的、补记的营业额点开就是「+」的改一笔
   // =====================================================
   var DTYPE = { sale: 1, extra: 1, stock: 1, purchase: 1 };
-  function bubble(icon, tone) { return '<span class="cb t-' + tone + '">' + ic(icon, 20) + '</span>'; }
+  function bubble(icon, tone) { return A.cb(icon, tone, 20); }
   function amtHtml(fen, isIn) { return '<span class="amt' + (isIn ? ' up' : '') + '">' + (isIn ? '+' : '-') + C.fmt(fen) + '</span>'; }
   function xBtn(id) { return '<button class="x" data-bdel="' + id + '" aria-label="删除">' + ic('x', 18) + '</button>'; }
   function skuLabel(r) { return r.productName + (r.skuName && r.skuName !== '默认' ? '·' + r.skuName : ''); }
@@ -372,7 +372,7 @@
       rs.forEach(function (r) {
         if (r.type !== 'purchase') return;
         outFen += r.amountFen;
-        var cat = A.PURCHASE_CATS.filter(function (c) { return c[0] === r.category; })[0] || ['other', '', 'pen'];
+        var cat = A.buyCat(r.category);
         var sub = r.oneTime ? '一次性' : r.productName ? '算给' + r.productName : '';
         rows.push('<div class="list-item tap" data-dedit="' + r.id + '" role="button" tabindex="0">' + bubble(cat[2], 's') +
           '<div class="li-main"><span class="li-t">' + esc(A.catName(r.category)) + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span>' +

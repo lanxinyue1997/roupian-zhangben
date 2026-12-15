@@ -71,6 +71,7 @@
     // v14：按时间自动分早市、午市、晚市；出摊地点
     if (!d.settings.periods) d.settings.periods = { am: '02:00', noon: '10:30', pm: '16:00' };
     if (!Array.isArray(d.settings.places)) d.settings.places = [];
+    if (!Array.isArray(d.settings.customCats)) d.settings.customCats = [];   // 家里人自己加的分类
     // 第四版起不再用“每次出摊的固定开销”：燃气、摊位费都在首页记采购，自动分摊进单份成本
     if (!d.settings.fixedRemoved) {
       d.settings.fixed = { am: { gasFen: 0, stallFen: 0, miscFen: 0 }, pm: { gasFen: 0, stallFen: 0, miscFen: 0 } };
@@ -274,6 +275,11 @@
     var mine = data.settings.places || (data.settings.places = []);
     ((obj.settings && obj.settings.places) || []).forEach(function (p) {
       if (p && p.id && !mine.some(function (x) { return x.id === p.id; })) mine.push({ id: p.id, name: p.name, usedTs: p.usedTs || 0 });
+    });
+    // 别的手机上自己加的分类也带过来（同一个编号的不重复加），不然那边记的账在这边显示不出分类名
+    var cc = data.settings.customCats || (data.settings.customCats = []);
+    ((obj.settings && obj.settings.customCats) || []).forEach(function (c) {
+      if (c && c.id && !cc.some(function (x) { return x.id === c.id; })) cc.push({ id: c.id, book: c.book, name: c.name, icon: c.icon, hidden: !!c.hidden });
     });
     save();
     return m;

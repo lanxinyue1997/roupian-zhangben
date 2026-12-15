@@ -146,6 +146,7 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await tap('[data-sku=s2] .st-plus', { after: 900 });
   await say('点一下，就记上一碗。|卖几碗，点几下', 0);
   await tap('[data-sku=s2] .st-plus', { hint: 500, after: 500 }); await tap('[data-sku=s1] .st-plus', { hint: 500, after: 500 }); await tap('[data-sku=s4] .st-plus', { hint: 600, after: 1200 });
+  await say('点错了不用慌，|下面*「刚记的」*一直在，点「撤销」就行', 0); await spot('#quickButtons .just', 3400, 4); await clear();
   await scrollTo('#recordList');
   await say('刚才卖的，都列在下面这里', 0); await spot('#recordList', 3000); await clear();
   await say('每一笔会按时间*自动分*|早市、午市、晚市', 0); await spot('#recordList .per-tag', 3000, 6); await clear();
@@ -278,6 +279,12 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await say('不是今天花的？|点「今天」换个日子', 0); await wait(900); await tap('#enDate', { after: 1100 });
   await tap('.dp-quick [data-pick]:nth-child(2)', { after: 900 });
   await say('点「完成」就记好了', 0); await wait(600); await tap('#enKeys [data-k="ok"]', { after: 1600 });
+  await say('常花钱的地方这里没有？|点最后的*「添加」*，自己加一个', 0); await wait(600); await tap('#btnAdd', { after: 700 });
+  await tap('#enAddCat', { after: 900 });
+  await say('起个名字，比如「加油」', 0); await tap('#ceName', { hint: 500, after: 300 }); await type('加油', 450); await wait(500);
+  await say('再挑一个图标，|点「加上」', 0); await tap('#cePool [data-ico=car]', { hint: 700, after: 600 }); await tap('#ceOk', { after: 1000 });
+  await say('加好了，以后就在这里点。|不用了，再点「添加」，按 × 去掉', 0); await spot('#enCats .en-cat.on', 3400, 4); await clear();
+  await tap('#enClose', { hint: 400, after: 700 });
   await say('摆摊的进货、营业额要补记，|点「经营账本」也能记', 0); await wait(600); await tap('#btnAdd', { after: 700 });
   await tap('#entry [data-book=biz]', { after: 900 }); await spot('#enCats', 2400); await clear();
   await tap('#entry [data-book=life]', { hint: 300, after: 700 });

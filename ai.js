@@ -33,16 +33,15 @@
   function pad(n) { return n < 10 ? '0' + n : String(n); }
   function context() {
     var st = A.settings(), td = A.today(), now = new Date(), recs = S.get().records, ci = A.costInfo();
-    var L = window.Life.LIFE;
     var ctx = {
       today: td, weekday: '周' + WEEK.charAt(now.getDay()), nowHM: pad(now.getHours()) + ':' + pad(now.getMinutes()),
       periods: st.periods,
       products: st.products.filter(function (p) { return p.mode === 'sell' && p.skus.length; }).map(function (p) {
         return { id: p.id, name: p.name, unit: p.unit, skus: p.skus.map(function (s) { return { id: s.id, name: s.name, priceFen: s.priceFen }; }) };
       }),
-      purchaseCats: A.PURCHASE_CATS.map(function (c) { return [c[0], c[1]]; }),
-      lifeOut: L.out.map(function (c) { return [c[0], c[1]]; }),
-      lifeIn: L.in.map(function (c) { return [c[0], c[1]]; }),
+      purchaseCats: A.buyCats().map(function (c) { return [c[0], c[1]]; }),
+      lifeOut: window.Life.cats('out').map(function (c) { return [c[0], c[1]]; }),
+      lifeIn: window.Life.cats('in').map(function (c) { return [c[0], c[1]]; }),
       allProductNames: st.products.map(function (p) { return p.name; }),
       callName: (cfg().callName || '').trim(), extra: (cfg().extra || '').trim()
     };
@@ -76,7 +75,7 @@
       var byCat = {};
       recs.forEach(function (r) { if (!r.deleted && r.type === 'life' && r.dir === 'out' && !C.isLoan(r) && r.date >= td.slice(0, 7) + '-01' && r.date <= td) byCat[r.cat] = (byCat[r.cat] || 0) + r.amountFen; });
       var top = Object.keys(byCat).sort(function (a, b) { return byCat[b] - byCat[a]; }).slice(0, 5);
-      if (top.length) lines.push('本月家里花得多的：' + top.map(function (k) { var c = L.out.filter(function (x) { return x[0] === k; })[0]; return (c ? c[1] : k) + ' ' + yuan(byCat[k]); }).join('、'));
+      if (top.length) lines.push('本月家里花得多的：' + top.map(function (k) { return window.Life.findCat('life', 'out', k)[1] + ' ' + yuan(byCat[k]); }).join('、'));
       var ln = C.loanSummary(recs);
       if (ln.owe.length) lines.push('我还欠：' + ln.owe.map(function (x) { return x.who + ' ' + yuan(x.fen); }).join('、'));
       if (ln.owed.length) lines.push('别人还欠我：' + ln.owed.map(function (x) { return x.who + ' ' + yuan(x.fen); }).join('、'));
@@ -264,8 +263,7 @@
     return Number(p[1]) + '月' + Number(p[2]) + '日';
   }
   function lifeCat(r) {
-    var L = window.Life.LIFE, list = C.isLoan(r) ? L.loan : (r.dir === 'in' ? L.in : L.out);
-    return list.filter(function (c) { return c[0] === r.cat; })[0] || list[list.length - 1];
+    return window.Life.findCat('life', r.dir === 'in' ? 'in' : 'out', r.cat);
   }
   function cardInfo(r) {
     var per = { am: '早市', noon: '午市', pm: '晚市' }, PI = { am: 'sunrise', noon: 'sun', pm: 'moon' };
@@ -278,7 +276,7 @@
         sub: (per[r.session] || '') + ' · ' + dayText(r.date), fen: r.amountFen, isIn: true };
     }
     if (r.type === 'purchase') {
-      var c = A.PURCHASE_CATS.filter(function (x) { return x[0] === r.category; })[0] || ['other', '其他', 'pen'];
+      var c = A.buyCat(r.category);
       return { icon: c[2], tone: 's', book: '摊上进货', title: A.purchaseText(r),
         sub: (r.oneTime ? '一次性 · ' : r.productName ? '算给' + r.productName + ' · ' : '') + dayText(r.date), fen: r.amountFen, isIn: false };
     }
@@ -296,7 +294,7 @@
     if (!r) return '';
     var f = cardInfo(r), gone = !!r.deleted;
     return '<div class="ai-rec' + (gone ? ' gone' : '') + '">' +
-      '<span class="cb t-' + f.tone + '">' + ic(f.icon, 22) + '</span>' +
+      A.cb(f.icon, f.tone, 22) +
       '<div class="ar-main"><small class="ar-book">' + f.book + '</small><b>' + esc(f.title) + '</b><small>' + esc(f.sub) + '</small></div>' +
       '<span class="ar-amt' + (f.isIn && !f.loan ? ' up' : '') + (f.loan ? ' loan' : '') + '">' + (f.isIn ? '+' : '-') + C.fmt(f.fen) + '</span>' +
       (gone ? '<div class="ar-acts"><span class="ar-gone">已删除</span><button type="button" data-aiundo="' + id + '">找回来</button></div>'
@@ -323,7 +321,7 @@
       icon = 'store'; title = '上新：' + a.label; sub = a.sizes + (a.undone ? '（已撤回）' : '');
     }
     return '<div class="ai-rec act' + (a.undone ? ' gone' : '') + '">' +
-      '<span class="cb t-' + tone + '">' + ic(icon, 22) + '</span>' +
+      A.cb(icon, tone, 22) +
       '<div class="ar-main"><small class="ar-book">' + (a.t === 'edit' ? '改账' : '货架') + '</small><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></div><span></span>' +
       '<div class="ar-acts">' + (a.undone ? '<span class="ar-gone">已撤销</span>' : '<button type="button" data-aiback="' + mi + '|' + ai + '">' + ic('undo', 18) + '撤销</button>') + '</div></div>';
   }

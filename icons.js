@@ -96,6 +96,7 @@
   function forProduct(name) {
     name = name || '';
     if (/蛋/.test(name)) return 'egg';
+    if (/糕|饼|油条|麻花/.test(name)) return 'cake';
     if (/包|笼|饺|馒|烧卖|馄饨/.test(name)) return 'bun';
     if (/茶|饮|水|豆浆|奶|汁|可乐/.test(name)) return 'cup';
     if (/汤|面|粉|碗|饭|粥|肉/.test(name)) return 'soup';
