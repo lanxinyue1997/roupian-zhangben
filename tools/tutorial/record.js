@@ -70,6 +70,14 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   const scrollTop = async () => { await frame.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' })); await wait(900); };
   async function tap(sel, o) {
     o = o || {};
+    // 要点的东西被底部导航挡住、或者在屏幕外：先滚到中间（首页多了 AI 入口后，下面的东西会被挡住）
+    const hidden = await frame.evaluate(s => {
+      const e = document.querySelector(s); if (!e) return false;
+      const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+      const hit = y >= 0 && y <= innerHeight ? document.elementFromPoint(x, y) : null;
+      return !hit || !(e === hit || e.contains(hit) || hit.contains(e));
+    }, sel);
+    if (hidden) { await frame.evaluate(s => document.querySelector(s).scrollIntoView({ block: 'center', behavior: 'smooth' }), sel); await wait(900); }
     const r = await rectOf(sel);
     const [x, y] = await page.evaluate(r => ring(r), r);
     await wait(o.hint == null ? 900 : o.hint);
