@@ -184,6 +184,13 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await say('点某一天，|就能看那天卖了什么、买了什么', 0); await wait(1000); await tap('[data-day="2026-12-07"]', { after: 2600 });
   await frame.evaluate(() => document.getElementById('sheet').scrollTo({ top: 400, behavior: 'smooth' })); await wait(2200);
   await tap('#dayClose', { hint: 700, after: 900 });
+  await scrollTo('#dayDetail', 'start');
+  await say('记错了、多记了？|往下翻到*「明细」*', 0); await spot('.biz-day', 3000, 4); await clear();
+  await say('卖的点开，|能看每一笔、一笔一笔删', 0); await wait(600); await tap('.biz-day [data-dsale] .li-main', { after: 2600 });
+  await tap('#salesClose', { hint: 600, after: 800 });
+  await say('买的东西点一下，|金额、日期、备注都能改', 0); await wait(600); await tap('.biz-day .list-item[data-dedit]:has(.cb.t-s) .li-main', { after: 1800 });
+  await say('改好点「改好了」，|不要了点*「删除」*', 0); await spot('#enKeys [data-k=delete]', 2600, 4); await clear();
+  await tap('#enClose', { hint: 600, after: 900 });
 
   // 第 8 课：看板
   await chapter(8, '看板：怎么摆更赚钱', '卖了一阵子，回头看一看');
