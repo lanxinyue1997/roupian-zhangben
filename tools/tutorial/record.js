@@ -36,9 +36,11 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
       const said = (body.messages[1].content.split('这次用户说：')[1] || '');
       let out = { reply: '好的。', items: [] };
       if (/卖了/.test(said)) out = { reply: '记好了，一共两笔。', items: [{ kind: 'sale', sku: 's2', qty: 5, period: 'am' }, { kind: 'purchase', cat: 'seasoning', amount: 8, note: '葱' }] };
-      else if (/赚了多少/.test(said)) {
-        const m = body.messages[0].content.match(/今天摊上：营业额 ([^，]+)，买东西 ([^，]+)，经营利润 ([^，\n]+)/);
-        out = { reply: m ? '今天营业额 ' + m[1] + '，买东西花了 ' + m[2] + '，赚了 ' + m[3] + '。' : '今天还没记账。', items: [] };
+      else if (/涨到/.test(said)) out = { reply: '好嘞，中碗改成 14 块了，以后卖的按新价算。', items: [{ kind: 'price', sku: 's2', price: 14 }] };
+      else if (/生意怎么样/.test(said)) {
+        const sys = body.messages[0].content, f = (sys.match(/最值得看的：([^\n]+)/) || [])[1], a = (sys.match(/平均每天经营利润 (¥[\d.]+)/) || [])[1];
+        const tips = f ? f.split('；').slice(0, 2) : [];
+        out = { reply: '最近一个月挺好的' + (a ? '，平均每天赚 ' + a.replace(/\.\d+$/, '') + '。' : '。') + (tips.length ? '\n' + tips.join('，') + '。' : '') + '\n晚上那趟可以多摆会儿，累了就歇一天，身体要紧。', items: [] };
       }
       content = JSON.stringify(out);
       await wait(1100);
@@ -116,7 +118,7 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await say('打开账本，第一页就是「今日」', 0); await spot('.tabbar [data-page=today]', 2600, 2);
   await say('最上面是*「开始出摊」*，|下一课细说', 0); await spot('#stallBar .start-btn', 2600); await clear();
   await say('今天不摆了？|点下面的「今天不出摊」，选个原因', 0); await spot('#stallBar .rest-link', 3200, 6); await clear();
-  await say('红色这条是 *AI 记账*，|说一句话就能记，第 11 课教', 0); await spot('#aiEntry', 3200, 4); await clear();
+  await say('红色这条是*小管家*，|说一句话就能记账，第 11 课教', 0); await spot('#aiEntry', 3200, 4); await clear();
   await scrollTo('#board', 'start');
   await say('往下翻，「今日概况」里|是今天*赚了多少钱*', 0); await spot('#board .hero-card', 3400);
   await say('下面是每样东西*卖了几份*', 0); await spot('#board .pchips', 3000);
@@ -300,9 +302,9 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await tap('.book-seg [data-book=biz]', { hint: 300, after: 300 });
 
   // 第 11 课：AI 记账
-  await chapter(11, 'AI 记账：说一句就记上', '不想点按钮？直接说');
+  await chapter(11, '小管家：说一句就办好', '记账、改账、看生意，交代它就行');
   await tap('.tabbar [data-page=today]', { hint: 600, after: 700 }); await scrollTop();
-  await say('首页上面这条红色的，|就是 *AI 记账*', 0); await spot('#aiEntry', 2800, 4); await clear();
+  await say('首页上面这条红色的，|就是*小管家*', 0); await spot('#aiEntry', 2800, 4); await clear();
   await tap('#aiEntry', { after: 900 });
   await say('第一次用，要先填一个|DeepSeek 的*钥匙*', 0); await spot('#aiPage .ai-steps', 3400, 6);
   await say('照这几步，在 DeepSeek 官网|注册、充一点钱、复制钥匙', 3600); await clear();
@@ -322,14 +324,26 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await tap('#aiBody .ai-msg:last-child .ai-rec:nth-child(2) [data-aidel]', { after: 900 });
   await say('点错了，|点「找回来」就回来了', 0); await spot('#aiBody .ai-rec.gone', 2400, 4); await clear();
   await tap('#aiBody [data-aiundo]', { after: 1000 });
-  await say('还能问它，|比如「今天赚了多少」', 0); await wait(600);
-  await tap('#aiText', { after: 300 }); await type('今天赚了多少', 200); await wait(400);
+  await say('改价格也能交代它，|比如「中碗涨到 14 块」', 0); await wait(600);
+  await tap('#aiText', { after: 300 }); await type('中碗涨到14块', 200); await wait(400);
   await tap('#aiSend', { after: 2300 });
-  await spot('#aiBody .ai-msg:last-child .ai-bub', 3200, 4); await clear();
+  await spot('#aiBody .ai-msg:last-child .ai-rec', 2600, 4); await clear();
+  await say('不想改了，点「撤销」|就改回去了', 0); await wait(600);
+  await tap('#aiBody .ai-msg:last-child [data-aiback]', { after: 1200 });
+  await say('看不懂看板？|直接问它「最近生意怎么样」', 0); await wait(600);
+  await tap('#aiText', { after: 300 }); await type('最近生意怎么样', 200); await wait(400);
+  await tap('#aiSend', { after: 2300 });
+  await say('它看着看板的数，|用大白话说给你听', 0); await spot('#aiBody .ai-msg:last-child .ai-bub', 4200, 4); await clear();
+  await say('不会用的地方也能问它，|比如「怎么删掉一笔」', 3200);
   await say('不想说话，点*「手动记一笔」*，|跟红色「+」一样', 0); await spot('#aiPage [data-aimanual]', 3200, 4); await clear();
   await say('说的话会发给 DeepSeek 帮忙听懂，|钥匙只存在这部手机里', 3800);
   await tap('#aiBack', { after: 900 });
-  await say('AI 记的账，账本里都有，|也能在明细里改、删', 3400);
+  await say('想让它怎么称呼你？|去「店铺」里填一下', 0); await wait(600);
+  await tap('.tabbar [data-page=shop]', { after: 900 });
+  await scrollTo('#aiCall'); await spot('#aiCall', 2000, 6);
+  await tap('#aiCall', { hint: 400, after: 300 }); await type('妈', 400); await frame.evaluate(() => { const e = document.getElementById('aiCall'); e.dispatchEvent(new Event('change')); e.blur(); }); await wait(900); await clear();
+  await say('下面还能多交代它几句，|比如「回答说短一点」', 0); await spot('#aiExtra', 3000, 6); await clear();
+  await scrollTop(); await tap('.tabbar [data-page=today]', { hint: 400, after: 600 });
 
   // 片尾
   await say('', 0); await page.evaluate(() => head('使用教程', '摆摊账本'));
