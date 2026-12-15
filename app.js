@@ -8,7 +8,7 @@
   S.load();
 
   // 版本号：和 sw.js 里的 VERSION 一起改（calc.test.js 会检查两边一致）
-  var VERSION = 'v16';
+  var VERSION = 'v17';
   // 出错时记下来（跟着备份文件一起导出），家里人说“坏了”时能查到是哪里
   function logErr(msg, where) {
     S.logError({ ts: Date.now(), ver: VERSION, msg: String(msg || '').slice(0, 300), where: String(where || '').slice(0, 200), page: (state && state.page) || '' });
@@ -1097,6 +1097,7 @@
     html += '<div class="card"><div class="card-title">' + I.svg('store', 20) + '开张投入' +
       tip('开张时买设备花的钱，用来算账本页的回本进度。以后再买摊车、打广告，在「今日」记一笔时选「一次性成本」，会自动加进回本进度。') + '</div>' +
       '<div class="money-in"><span>¥</span><input inputmode="decimal" data-act="equip" value="' + yuanInput(st.equipmentFen) + '" placeholder="开张设备花了多少" aria-label="开张设备花了多少钱"></div></div>' +
+      '<div class="card" id="aiCard"></div>' +
       '<div class="card" id="backupCard"></div>';
     var errs = (S.get().errors || []).length;
     html += '<div class="ver-line">摆摊账本 ' + VERSION +
@@ -1104,6 +1105,7 @@
 
     $('page-shop').innerHTML = html;
     renderBackup();
+    if (window.AI) window.AI.renderShopCard();
   }
 
   // 收起时显示的一行：“小碗 ¥10 · 中碗 ¥13” / “收摊盘点 · ¥2.5/个”
@@ -1313,6 +1315,7 @@
       else if (state.page === 'ledger' && window.Ledger) window.Ledger.render();
       else if (state.page === 'calc') renderCalc();
       else if (state.page === 'shop') renderShop();
+      if (window.AI) window.AI.refresh();
     }
   };
 

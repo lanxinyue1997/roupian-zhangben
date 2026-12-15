@@ -29,6 +29,9 @@
       <!-- 1. 出摊状态：出摊中 · 地点 · 出摊多久 ·「收摊」；没出摊时是「开始出摊」 -->
       <div id="stallBar"></div>
 
+      <!-- 1.5 AI 记账：说一句话就记上（ai.js） -->
+      <button type="button" class="ai-entry" id="aiEntry" aria-label="AI 记账：说一句话帮你记账"></button>
+
       <!-- 2. 卖一份，点一下 + 3. 一次记好几份 / 直接登记营业额：同一个模块，框在一张卡片里 -->
       <div class="card sell-card">
         <div id="quickButtons"></div>
@@ -90,6 +93,8 @@
   <script src="ledger.js"></script>
   <script src="board.js"></script>
   <script src="life.js"></script>
+  <script src="ai-core.js"></script>
+  <script src="ai.js"></script>
   <script>
     // 让它可以离线使用（只有在网址上打开时才生效，直接双击文件打开时会跳过）
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
