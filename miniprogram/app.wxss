@@ -99,7 +99,7 @@ page {
 
 /* 分段切换 */
 .seg { display: flex; background: var(--chip); border: 2rpx solid var(--line); border-radius: 28rpx; padding: 6rpx; margin-bottom: 24rpx; }
-.seg > view { flex: 1; text-align: center; height: 72rpx; line-height: 72rpx; border-radius: 22rpx; font-size: 30rpx; color: var(--muted); }
+.seg > view { flex: 1; text-align: center; white-space: nowrap; height: 72rpx; line-height: 72rpx; border-radius: 22rpx; font-size: 30rpx; color: var(--muted); }
 .seg > view.on { background: #fff; color: var(--red-deep); font-weight: 700; box-shadow: 0 2rpx 6rpx rgba(80, 45, 20, .12); }
 .seg.sm > view { height: 60rpx; line-height: 60rpx; font-size: 26rpx; }
 
@@ -163,4 +163,5 @@ page {
 .nav-b .next { transform: rotate(-90deg); }
 .top-row { display: flex; justify-content: space-between; align-items: center; gap: 16rpx; margin-bottom: 20rpx; }
 .top-row .seg { margin-bottom: 0; flex: none; }
+.top-row .seg > view { flex: none; padding: 0 22rpx; }
 .top-row .card-title { margin: 0; }
