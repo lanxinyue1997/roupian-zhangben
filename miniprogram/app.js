@@ -9,6 +9,6 @@ App({
     if (fresh) { d.settings.products = []; d.settings.mainSkuId = null; Store.save(); }
   },
   onError: function (msg) {
-    try { Store.logError({ ts: Date.now(), ver: 'mp3', msg: String(msg).slice(0, 300), where: 'mp' }); } catch (e) { /* 记错误不能再出错 */ }
+    try { Store.logError({ ts: Date.now(), ver: 'mp-1.0.0', msg: String(msg).slice(0, 300), where: 'mp' }); } catch (e) { /* 记错误不能再出错 */ }
   }
 });

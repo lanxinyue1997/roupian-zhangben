@@ -2,7 +2,7 @@
 var B = require('../../lib/biz.js');
 var backup = require('../../lib/backup.js');
 var C = B.C, S = B.S;
-var VERSION = 'mp3';
+var VERSION = '1.0.0';
 var bus = require('../../lib/bus.js');
 var PER_ROWS = [['am', '早市从'], ['noon', '午市从'], ['pm', '晚市从']];
 
