@@ -1,28 +1,97 @@
+<import src="../../tpl/common.wxml" />
 <view class="page">
+  <view class="muted small top-note">改完自动保存，不用找保存按钮。</view>
+
+  <!-- 货架 -->
   <view class="card">
-    <view class="card-title">单价</view>
-    <block wx:for="{{prods}}" wx:for-item="p" wx:key="id">
-      <view wx:if="{{p.skus.length > 1}}" class="sub">{{p.name}}</view>
-      <view wx:for="{{p.skus}}" wx:for-item="s" wx:key="id" class="price-row">
-        <text class="pr-n">{{s.name}}</text>
-        <view class="money"><text class="yen">¥</text><input class="money-in" type="digit" value="{{s.price}}" data-sku="{{s.id}}" bindinput="onPrice" /></view>
-        <text class="muted per">/{{p.unit}}</text>
+    <view class="card-title"><image class="ic20" src="/images/ui/tag.png" />货架<text class="tip" data-tip="卖什么、什么规格、多少钱。单份成本不用填，记几天买东西的账，系统会自动算出来。" catchtap="onTip">!</text></view>
+    <view wx:for="{{prods}}" wx:for-item="p" wx:key="id" class="prod-item {{open === p.id ? 'open' : ''}}">
+      <view class="prod-sum" data-id="{{p.id}}" bindtap="onToggle" hover-class="pressed">
+        <view class="ci"><image class="ci-img" src="{{p.icon}}" /></view>
+        <view class="ps-main"><view class="b">{{p.name}}</view><view class="muted small ps-s">{{p.sum}}</view></view>
+        <image class="ic20 arrow" src="/images/ui/down.png" />
       </view>
-    </block>
-    <view class="btn red save" bindtap="onSavePrices" hover-class="pressed">保存单价</view>
-    <view class="hint">加规格、加商品，下一版做。</view>
-  </view>
-
-  <view class="card">
-    <view class="card-title">备份</view>
-    <view class="hint">账只存在这部手机的微信里。隔几天「存一份」，发给「文件传输助手」，换手机、删了小程序也不怕。</view>
-    <view class="row2">
-      <view class="btn red" bindtap="onBackup" hover-class="pressed"><image class="ic20" src="/images/ui/save-w.png" />存一份</view>
-      <view class="btn ghost" bindtap="onRestore" hover-class="pressed">从备份恢复</view>
+      <view wx:if="{{open === p.id}}" class="prod-edit">
+        <view class="pe-row">
+          <view class="field pe-name"><view class="label">名称</view><input class="input" value="{{p.name}}" data-p="{{p.pi}}" bindinput="onPName" bindblur="onBlur" /></view>
+          <view class="field pe-unit"><view class="label">单位</view><input class="input" value="{{p.unitRaw}}" placeholder="碗/笼/个" data-p="{{p.pi}}" bindinput="onPUnit" bindblur="onBlur" /></view>
+        </view>
+        <view class="seg">
+          <view class="{{p.mode === 'sell' ? 'on' : ''}}" data-p="{{p.pi}}" data-v="sell" bindtap="onMode">卖一份点一下</view>
+          <view class="{{p.mode === 'stock' ? 'on' : ''}}" data-p="{{p.pi}}" data-v="stock" bindtap="onMode">收摊盘点</view>
+        </view>
+        <view wx:for="{{p.skus}}" wx:for-item="s" wx:key="id" class="sku-row">
+          <view class="sku-head">
+            <input class="input sku-name" value="{{s.name}}" placeholder="规格，如 中碗" data-p="{{p.pi}}" data-s="{{s.si}}" bindinput="onSName" bindblur="onBlur" />
+            <view wx:if="{{p.mode === 'sell'}}" class="star {{s.main ? 'on' : ''}}" data-p="{{p.pi}}" data-s="{{s.si}}" bindtap="onMain">{{s.main ? '★ 主打' : '设为主打'}}</view>
+            <view wx:if="{{p.many}}" class="x" data-p="{{p.pi}}" data-s="{{s.si}}" bindtap="onSDel"><image class="ic18" src="/images/ui/x.png" /></view>
+          </view>
+          <view class="row2 tight">
+            <view><view class="label">售价（元/{{p.unit}}）</view><input class="input" type="digit" value="{{s.price}}" data-p="{{p.pi}}" data-s="{{s.si}}" bindinput="onSPrice" bindblur="onBlur" /></view>
+            <view><view class="label">单份成本<text wx:if="{{s.costTip}}" class="tip" data-tip="{{s.costTip}}" catchtap="onTip">!</text></view>
+              <view class="cost-result">{{s.cost || '还没数据'}}</view></view>
+          </view>
+        </view>
+        <view class="prod-foot">
+          <view class="link-btn" data-p="{{p.pi}}" bindtap="onSAdd">＋ 添加规格</view>
+          <view wx:if="{{canDelProd}}" class="link-btn muted" data-p="{{p.pi}}" bindtap="onPDel">删除这个商品</view>
+        </view>
+      </view>
     </view>
-    <view class="hint mt">上次存：{{lastBackup || '还没存过'}} · 现在一共 {{count}} 条账</view>
-    <view class="hint">原来网页版「摆摊账本」的账也能搬过来：网页版里点「存一份」发到微信，再在这里点「从备份恢复」。</view>
+    <view class="btn ghost wide" bindtap="onPAdd" hover-class="pressed"><image class="ic20" src="/images/ui/plus.png" />添加商品</view>
   </view>
 
-  <view class="ver">随摊记 {{version}}</view>
+  <!-- 早市、午市、晚市 -->
+  <view class="card">
+    <view class="card-title"><image class="ic20" src="/images/ui/clock-i.png" />早市、午市、晚市<text class="tip" data-tip="每一笔卖货按记账时间自动分到早市、午市、晚市，不用自己切换。晚市一直算到第二天早市开始。分错了，点「今天卖的」里那一笔的小标签就能改。" catchtap="onTip">!</text></view>
+    <view wx:for="{{pers}}" wx:key="k" class="per-set">
+      <text class="ps-l"><image class="ic20" src="{{item.icon}}" />{{item.name}}</text>
+      <picker mode="time" value="{{item.v}}" data-k="{{item.k}}" bindchange="onPer"><view class="pick small-pick">{{item.v}}</view></picker>
+    </view>
+  </view>
+
+  <!-- 出摊地点 -->
+  <view class="card">
+    <view class="card-title"><image class="ic20" src="/images/ui/pin-i.png" />出摊地点<text class="tip" data-tip="开始出摊时选。改了名字，以前的记录也跟着用新名字；删掉的地点不再出现在选项里，以前的记录保留原来的名字；两个名字其实是同一个地方，点「合并」，以前的记录一起归过去。" catchtap="onTip">!</text></view>
+    <view wx:if="{{!places.length}}" class="muted small pl-empty">还没有地点。开始出摊时也可以直接新增。</view>
+    <view wx:for="{{places}}" wx:key="id" class="pl-row">
+      <input class="input pl-in" value="{{item.name}}" maxlength="16" data-id="{{item.id}}" bindblur="onPlName" />
+      <view wx:if="{{places.length > 1}}" class="link-btn pl-mg" data-id="{{item.id}}" bindtap="onPlMerge">合并</view>
+      <view class="x" data-id="{{item.id}}" bindtap="onPlDel"><image class="ic18" src="/images/ui/x.png" /></view>
+    </view>
+    <view class="add-row pl-new">
+      <input class="input" value="{{newPlace}}" maxlength="16" placeholder="新增地点，例如 菜市场门口" bindinput="onNewPlace" />
+      <view class="btn ghost sm" bindtap="onPlAdd">添加</view>
+    </view>
+  </view>
+
+  <!-- 开张投入 -->
+  <view class="card">
+    <view class="card-title"><image class="ic20" src="/images/ui/store.png" />开张投入<text class="tip" data-tip="开张时买设备花的钱，用来算账本页的回本进度。以后再买摊车、打广告，在「今日」记一笔时选「一次性成本」，会自动加进回本进度。" catchtap="onTip">!</text></view>
+    <view class="money"><text class="yen-s">¥</text><input class="money-in" type="digit" value="{{equip}}" placeholder="开张设备花了多少" bindinput="onEquip" bindblur="onBlur" /></view>
+  </view>
+
+  <!-- 备份 -->
+  <view class="card">
+    <view class="card-title"><image class="ic20" src="/images/ui/save.png" />备份数据<text class="tip" data-tip="账本只存在这部手机的微信里，删掉小程序、换手机都会丢。点「存一份」把备份文件发到微信「文件传输助手」存着，丢了可以点「从备份恢复」找回来。网页版导出的备份也能在这里恢复，账就搬过来了。" catchtap="onTip">!</text></view>
+    <view class="kv"><view><text class="kv-k">上次备份</text><text class="kv-v {{bk.warn ? 'up' : ''}}">{{bk.last}}</text></view></view>
+    <view class="row2">
+      <view class="btn red big" bindtap="onBackup" hover-class="pressed">存一份</view>
+      <view class="btn ghost big" bindtap="onRestore" hover-class="pressed">从备份恢复</view>
+    </view>
+    <view class="link-btn muted" bindtap="onClear">清空所有记账记录</view>
+  </view>
+
+  <view class="ver-line">随摊记 {{version}}<block wx:if="{{errs}}"> · 记到 {{errs}} 次出错<text class="tip" data-tip="出错的记录会跟着备份文件一起导出。遇到问题时，把备份发给帮你弄账本的人，就能查到是哪里出错。" catchtap="onTip">!</text></block></view>
+  <view class="tab-space"></view>
 </view>
+
+<view wx:if="{{sheet}}" class="mask" bindtap="closeSheet">
+  <view class="sheet" catchtap="noop">
+    <view class="sheet-h">把「{{sheet.name}}」合并到</view>
+    <view class="chips"><view wx:for="{{sheet.others}}" wx:key="id" class="chip big-chip" data-id="{{item.id}}" bindtap="onMergeTo">{{item.name}}</view></view>
+    <view class="hint small">合并后，以前在「{{sheet.name}}」的记录都算到选的那个地点，「{{sheet.name}}」从列表里去掉。</view>
+    <view class="btn ghost big wide" bindtap="closeSheet">取消</view>
+  </view>
+</view>
+<template is="toast" data="{{toast: toast, tabbed: true}}" />

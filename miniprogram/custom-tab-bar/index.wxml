@@ -1,0 +1,7 @@
+<view wx:if="{{!hidden}}" class="tabbar">
+  <view wx:for="{{list}}" wx:key="text" class="tab {{item.add ? 'add' : ''}} {{selected === index ? 'on' : ''}}" data-i="{{index}}" bindtap="onTab">
+    <view wx:if="{{item.add}}" class="add-c"><image class="add-ic" src="/images/ui/plus-w.png" /></view>
+    <image wx:else class="tab-ic" src="/images/tab/{{item.icon}}{{selected === index ? '-on' : ''}}.png" />
+    <text class="tab-t">{{item.text}}</text>
+  </view>
+</view>

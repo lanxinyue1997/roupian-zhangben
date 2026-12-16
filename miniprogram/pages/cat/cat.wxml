@@ -1,0 +1,28 @@
+<view class="page">
+  <view class="card">
+    <view class="ce-top">
+      <view class="prev"><image wx:if="{{pick}}" class="prev-img" src="{{pickIcon}}" /><image wx:else class="ic24" src="/images/ui/plus.png" /></view>
+      <view class="ce-name">
+        <view class="label">叫什么<text class="book">{{bookName}}</text></view>
+        <input class="input" value="{{name}}" maxlength="4" placeholder="最多 4 个字，例如 加油" bindinput="onName" focus />
+      </view>
+    </view>
+    <view class="label">挑一个图标</view>
+    <view class="pool">
+      <view wx:for="{{pool}}" wx:key="k" class="ico {{pick === item.k ? 'on' : ''}}" data-k="{{item.k}}" bindtap="onPick"><image class="ico-img" src="{{item.icon}}" /></view>
+    </view>
+  </view>
+  <view wx:if="{{mine.length}}" class="card">
+    <view class="label">自己加过的（点 × 就不显示了，以前记的账还在）</view>
+    <view class="mine">
+      <view wx:for="{{mine}}" wx:key="id" class="mchip"><image class="ic20" src="{{item.icon}}" /><text>{{item.name}}</text>
+        <view class="mx" data-id="{{item.id}}" bindtap="onHide"><image class="ic16" src="/images/ui/x.png" /></view></view>
+    </view>
+  </view>
+  <view class="row2">
+    <view class="btn ghost big" bindtap="onCancel">取消</view>
+    <view class="btn red big" bindtap="onOk" hover-class="pressed">加上</view>
+  </view>
+</view>
+<import src="../../tpl/common.wxml" />
+<template is="toast" data="{{toast: toast}}" />

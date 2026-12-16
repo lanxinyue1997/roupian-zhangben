@@ -1,0 +1,87 @@
+<!-- 各页共用的小块：地点选择、没出摊原因、什么时候卖的、底部小提示 -->
+
+<!-- 地点：点一下选；没有的点「＋新地点」 -->
+<template name="places">
+  <view class="field">
+    <view class="label">在哪摆（可以不选）</view>
+    <view class="chips">
+      <view class="chip {{place === '' ? 'on' : ''}}" data-id="" bindtap="onPickPlace">不填</view>
+      <view wx:for="{{places}}" wx:key="id" class="chip {{place === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="onPickPlace">{{item.name}}</view>
+      <view wx:if="{{!adding}}" class="chip add-chip" data-id="__new" bindtap="onPickPlace">＋新地点</view>
+    </view>
+    <view wx:if="{{adding}}" class="add-row">
+      <input class="input" value="{{newName}}" data-k="sheet.newName" bindinput="onSheetInput" maxlength="12" placeholder="例如 菜市场门口" focus />
+      <view class="btn red sm" bindtap="onAddPlace" hover-class="pressed">加上</view>
+    </view>
+  </view>
+</template>
+
+<!-- 没出摊的原因 -->
+<template name="rest">
+  <view wx:if="{{!other}}" class="rest-grid">
+    <view wx:for="{{reasons}}" wx:key="id" class="rest-it" data-id="{{item.id}}" bindtap="onRestPick" hover-class="pressed">
+      <image class="ic32" src="{{item.icon}}" /><text>{{item.name}}</text>
+    </view>
+  </view>
+  <block wx:else>
+    <view class="field"><view class="label">写一下原因（可不填）</view>
+      <input class="input" value="{{note}}" data-k="sheet.note" bindinput="onSheetInput" maxlength="20" placeholder="例如 回老家" focus /></view>
+    <view class="btn red big wide" bindtap="onRestOther" hover-class="pressed">记上</view>
+  </block>
+  <view class="btn ghost big wide" bindtap="closeSheet">取消</view>
+</template>
+
+<!-- 补记时：什么时候卖的 -->
+<template name="when">
+  <view class="label">什么时候卖的</view>
+  <view class="chips">
+    <view wx:for="{{chips}}" wx:key="id" class="chip {{when.mode === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="onWhen">{{item.name}}</view>
+  </view>
+  <picker wx:if="{{when.mode === 'time'}}" mode="time" value="{{when.time}}" data-k="sheet.when.time" bindchange="onSheetTime">
+    <view class="pick">{{when.time}}</view>
+  </picker>
+</template>
+
+<!-- 底部小提示（可以带「撤销」） -->
+<template name="toast">
+  <view wx:if="{{toast}}" class="toast {{tabbed ? 'tabbed' : ''}}">
+    <text class="toast-t">{{toast.text}}</text>
+    <view wx:if="{{toast.act}}" class="toast-act" bindtap="onToastAct">{{toast.act}}</view>
+  </view>
+</template>
+
+<!-- 改某一趟：出摊、收摊时间和地点 -->
+<template name="tripSheet">
+      <view class="sheet-h">{{title}}</view>
+      <view class="row2 tight">
+        <view class="field"><view class="label">出摊</view>
+          <picker mode="time" value="{{start}}" data-k="sheet.start" bindchange="onSheetTime"><view class="pick">{{start}}</view></picker></view>
+        <view class="field"><view class="label">收摊</view>
+          <view wx:if="{{open}}" class="pick still">还在出摊</view>
+          <picker wx:else mode="time" value="{{end}}" data-k="sheet.end" bindchange="onSheetTime"><view class="pick">{{end}}</view></picker></view>
+      </view>
+      <template is="places" data="{{places: places, place: place, adding: adding, newName: newName}}" />
+      <view class="row2">
+        <view class="btn ghost big" bindtap="closeSheet">取消</view>
+        <view class="btn red big" bindtap="onTripSave" hover-class="pressed">保存</view>
+      </view>
+      <view wx:if="{{canDel}}" class="link-btn muted" bindtap="onTripDel">删除这一趟（点错了）</view>
+    </template>
+
+<!-- 没出摊：选原因 -->
+<template name="restSheet">
+      <view class="sheet-h">{{title}}</view>
+      <view class="hint center">为什么没出摊？点一下就记好</view>
+      <template is="rest" data="{{reasons: reasons, other: other, note: note}}" />
+    </template>
+
+<!-- 柱状图（用方块拼的）：点柱子 → 页面的 onBarTap（data-src 说明是哪张图） -->
+<template name="bars">
+  <view class="bars {{tall ? 'tall' : ''}}">
+    <view class="bars-zero" style="top:{{bars.zero}}%"></view>
+    <view wx:for="{{bars.cols}}" wx:key="i" class="bcol {{item.on ? 'on' : ''}}" data-i="{{item.i}}" data-src="{{src}}" bindtap="onBarTap">
+      <view class="bbar t-{{item.tone}}" style="top:{{item.top}}%;height:{{item.h}}%"></view>
+    </view>
+  </view>
+  <view class="bars-x"><text wx:for="{{bars.cols}}" wx:key="i" class="{{item.on ? 'on' : ''}}">{{item.label}}</text></view>
+</template>

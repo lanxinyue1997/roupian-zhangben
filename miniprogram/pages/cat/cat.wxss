@@ -1,0 +1,12 @@
+.ce-top { display: flex; gap: 24rpx; align-items: flex-end; margin-bottom: 24rpx; }
+.prev { width: 120rpx; height: 120rpx; border-radius: 50%; background: #f7efe4; display: flex; align-items: center; justify-content: center; flex: none; }
+.prev-img { width: 80rpx; height: 80rpx; }
+.ce-name { flex: 1; }
+.book { margin-left: 12rpx; padding: 0 12rpx; border-radius: 8rpx; background: var(--chip); font-size: 24rpx; }
+.pool { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12rpx; }
+.ico { height: 96rpx; border-radius: 24rpx; background: var(--chip); border: 3rpx solid transparent; display: flex; align-items: center; justify-content: center; }
+.ico.on { border-color: var(--red); background: var(--red-soft); }
+.ico-img { width: 64rpx; height: 64rpx; }
+.mine { display: flex; flex-wrap: wrap; gap: 12rpx; }
+.mchip { display: flex; align-items: center; gap: 8rpx; padding: 8rpx 8rpx 8rpx 16rpx; border-radius: 999rpx; background: var(--chip); border: 2rpx solid var(--line); font-size: 28rpx; }
+.mx { width: 48rpx; height: 48rpx; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; }

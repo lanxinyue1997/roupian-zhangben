@@ -1,87 +1,140 @@
-// 店铺页（第一版）：改单价；存一份备份、从备份恢复（也是把网页版的账搬进小程序的办法）
+// 店铺页：货架（商品、规格、价格）、早午晚市的时间、出摊地点、开张投入、备份
 var B = require('../../lib/biz.js');
+var backup = require('../../lib/backup.js');
 var C = B.C, S = B.S;
-var VERSION = 'mp1';
+var VERSION = 'mp2';
+var PER_ROWS = [['am', '早市从'], ['noon', '午市从'], ['pm', '晚市从']];
+
+function yuanInput(fen) { return fen ? C.fmt(fen) : ''; }
 
 Component({
-  data: { prods: [], lastBackup: '', count: 0, version: VERSION },
+  behaviors: [require('../../lib/ui.js')],
+  data: { prods: [], open: '', canDelProd: false, pers: [], places: [], equip: '', bk: null, version: VERSION, errs: 0, newPlace: '' },
   methods: {
-    onShow: function () { this.refresh(); },
+    onLoad: function () { this.openId = ''; },
+    onShow: function () { this.selectTab(4); this.refresh(); this.takeBusToast(); },
+
     refresh: function () {
-      var st = B.st(), d = S.get();
+      var st = B.st(), ci = B.costInfo(), P = st.periods || C.DEFAULT_PERIODS, d = S.get(), days = B.daysSinceBackup();
       this.setData({
-        prods: st.products.filter(function (p) { return p.skus.length; }).map(function (p) {
-          return { id: p.id, name: p.name, unit: p.unit || '份', skus: p.skus.map(function (s) {
-            return { id: s.id, name: s.name && s.name !== '默认' ? s.name : p.name, price: s.priceFen ? C.fmt(s.priceFen) : '' };
-          }) };
+        open: this.openId, canDelProd: st.products.length > 1,
+        prods: st.products.map(function (p, pi) {
+          var unit = p.mode === 'stock' ? (p.unit || '个') : (p.unit || '份');
+          return {
+            id: p.id, pi: pi, name: p.name, unitRaw: p.unit || '', unit: unit, mode: p.mode, icon: B.icon(B.forProduct(p.name)),
+            sum: p.mode === 'stock'
+              ? '收摊盘点 · ' + p.skus.map(function (s) { return B.yuan(s.priceFen) + '/' + unit; }).join('、')
+              : p.skus.map(function (s) { return (s.name && s.name !== '默认' ? s.name + ' ' : '') + B.yuan(s.priceFen); }).join(' · '),
+            skus: p.skus.map(function (s, si) {
+              return { id: s.id, si: si, name: s.name || '', price: yuanInput(s.priceFen), main: st.mainSkuId === s.id,
+                cost: ci.known[s.id] ? B.yuan(ci.bySku[s.id]) : '', costTip: ci.known[s.id] ? (ci.enough ? '' : B.TIP_SHORT) : B.TIP_NODATA };
+            }),
+            many: p.skus.length > 1
+          };
         }),
-        lastBackup: d.lastBackupTs ? B.dateLabel(C.localDate(d.lastBackupTs)) + ' ' + B.hhmm(d.lastBackupTs) : '',
-        count: d.records.filter(function (r) { return !r.deleted && r.type !== 'session'; }).length
+        pers: PER_ROWS.map(function (r) { return { k: r[0], name: r[1], icon: B.icon(B.PERIOD_ICON[r[0]]), v: P[r[0]] }; }),
+        places: B.placesSorted().map(function (p) { return { id: p.id, name: p.name }; }),
+        equip: yuanInput(st.equipmentFen),
+        bk: { last: days === null ? '还没备份过' : days === 0 ? '今天' : days + ' 天前', warn: B.needBackup(),
+          when: d.lastBackupTs ? B.dateLabel(C.localDate(d.lastBackupTs)) + ' ' + B.hhmm(d.lastBackupTs) : '' },
+        errs: (d.errors || []).length
       });
-      this.vals = {};
     },
-    onPrice: function (e) { (this.vals || (this.vals = {}))[e.currentTarget.dataset.sku] = e.detail.value; },
-    onSavePrices: function () {
-      var st = B.st(), vals = this.vals || {}, bad = null, changed = 0;
-      Object.keys(vals).forEach(function (id) {
-        var fen = C.toFen(vals[id]);
-        if (bad === null && (isNaN(fen) || fen <= 0)) bad = id;
-      });
-      if (bad) { wx.showToast({ title: '价格要大于 0', icon: 'none' }); return; }
-      st.products.forEach(function (p) { p.skus.forEach(function (s) {
-        if (vals[s.id] === undefined) return;
-        var fen = C.toFen(vals[s.id]);
-        if (fen !== s.priceFen) { s.priceFen = fen; changed++; }
-      }); });
-      S.save();
-      wx.showToast({ title: changed ? '单价已保存' : '价格没有变', icon: changed ? 'success' : 'none' });
-      this.refresh();
+    prod: function (e) { return B.st().products[Number(e.currentTarget.dataset.p)]; },
+
+    // ----- 货架：打字时只改数据，不重画（不然光标会跳） -----
+    onToggle: function (e) { var id = e.currentTarget.dataset.id; this.openId = this.openId === id ? '' : id; this.refresh(); },
+    onPName: function (e) { var p = this.prod(e); p.name = e.detail.value.trim() || '未命名'; S.save(); },
+    onPUnit: function (e) { var p = this.prod(e); p.unit = e.detail.value.trim() || '份'; S.save(); },
+    onSName: function (e) { var s = this.prod(e).skus[Number(e.currentTarget.dataset.s)]; s.name = e.detail.value.trim(); S.save(); },
+    onSPrice: function (e) {
+      var s = this.prod(e).skus[Number(e.currentTarget.dataset.s)], fen = C.toFen(e.detail.value);
+      if (isNaN(fen) || fen < 0) return;
+      s.priceFen = fen; S.save();
+    },
+    onBlur: function () { this.refresh(); },
+    onMode: function (e) {
+      var p = this.prod(e); p.mode = e.currentTarget.dataset.v;
+      if (p.mode === 'stock' && p.skus.length === 1 && !p.skus[0].name) p.skus[0].name = '默认';
+      this.after();
+    },
+    onMain: function (e) { B.st().mainSkuId = this.prod(e).skus[Number(e.currentTarget.dataset.s)].id; this.after(); },
+    onSAdd: function (e) { this.prod(e).skus.push(S.defaultSku('', 0)); this.after(); },
+    onSDel: function (e) {
+      var p = this.prod(e), si = Number(e.currentTarget.dataset.s), s = p.skus[si], self = this;
+      wx.showModal({ title: '删除规格「' + (s.name || '未命名') + '」？', content: '以前记过的账不受影响。', confirmText: '删除', confirmColor: '#c8302a',
+        success: function (m) { if (m.confirm) { p.skus.splice(si, 1); self.after(); } } });
+    },
+    onPAdd: function () {
+      var np = { id: S.uid('p_'), name: '新商品', mode: 'sell', unit: '份', skus: [S.defaultSku('默认', 0)] };
+      B.st().products.push(np); this.openId = np.id; this.after();
+    },
+    onPDel: function (e) {
+      var pi = Number(e.currentTarget.dataset.p), p = B.st().products[pi], self = this;
+      wx.showModal({ title: '删除商品「' + p.name + '」？', content: '以前记过的账不受影响。', confirmText: '删除', confirmColor: '#c8302a',
+        success: function (m) { if (m.confirm) { B.st().products.splice(pi, 1); self.after(); } } });
+    },
+    after: function () { B.fixMainSku(); S.save(); this.refresh(); },
+
+    // ----- 早市、午市、晚市从几点开始 -----
+    onPer: function (e) {
+      var k = e.currentTarget.dataset.k, P = Object.assign({}, B.st().periods || C.DEFAULT_PERIODS);
+      P[k] = e.detail.value;
+      if (!C.validPeriods(P)) { this.say('要按 早市 → 午市 → 晚市 的顺序，从早到晚'); this.refresh(); return; }
+      B.st().periods = P; S.save(); this.refresh(); this.toast('时段已保存');
     },
 
-    // ---------- 存一份：做成文件，发到微信聊天里（发给「文件传输助手」最方便） ----------
-    onBackup: function () {
-      var self = this, fs = wx.getFileSystemManager();
-      var name = '随摊记备份-' + B.today() + '.json', path = wx.env.USER_DATA_PATH + '/' + name;
-      try { fs.writeFileSync(path, S.exportText(), 'utf8'); }
-      catch (e) { wx.showToast({ title: '存不下来，手机空间不够？', icon: 'none' }); return; }
-      wx.shareFileMessage({
-        filePath: path, fileName: name,
-        success: function () { S.markBackup(); self.refresh(); wx.showToast({ title: '已存好一份', icon: 'success' }); },
-        fail: function (e) { if (!/cancel/.test((e && e.errMsg) || '')) wx.showToast({ title: '没发出去，再试一次', icon: 'none' }); }
-      });
+    // ----- 出摊地点 -----
+    onPlName: function (e) {
+      var id = e.currentTarget.dataset.id, v = e.detail.value.trim();
+      if (!v) { this.refresh(); return; }
+      if (B.renamePlace(id, v)) this.toast('地点名字已改');
+    },
+    onPlDel: function (e) {
+      var id = e.currentTarget.dataset.id, p = B.placeById(id), self = this; if (!p) return;
+      wx.showModal({ title: '删除地点「' + p.name + '」？', content: '以前在这里出摊的记录还在，名字保留。', confirmText: '删除', confirmColor: '#c8302a',
+        success: function (m) { if (m.confirm) { B.deletePlace(id); self.refresh(); self.toast('已删除'); } } });
+    },
+    onPlMerge: function (e) {
+      var id = e.currentTarget.dataset.id, from = B.placeById(id); if (!from) return;
+      this.openSheet({ kind: 'merge', id: id, name: from.name,
+        others: B.placesSorted().filter(function (p) { return p.id !== id; }).map(function (p) { return { id: p.id, name: p.name }; }) });
+    },
+    onMergeTo: function (e) {
+      var sh = this.data.sheet, to = B.placeById(e.currentTarget.dataset.id), self = this; if (!to) return;
+      wx.showModal({ title: '把「' + sh.name + '」合并到「' + to.name + '」？', content: '以前在「' + sh.name + '」的记录都算到「' + to.name + '」。', confirmText: '合并', confirmColor: '#c8302a',
+        success: function (m) {
+          if (!m.confirm) return;
+          var n = B.mergePlace(sh.id, to.id);
+          self.closeSheet(); self.refresh();
+          self.toast('合并好了' + (n ? '：' + n + ' 趟算到「' + to.name + '」' : ''), 3000);
+        } });
+    },
+    onNewPlace: function (e) { this.setData({ newPlace: e.detail.value }); },
+    onPlAdd: function () {
+      var p = B.addPlace(this.data.newPlace);
+      if (!p) { this.say('写一下地点的名字'); return; }
+      this.setData({ newPlace: '' }); this.refresh(); this.toast('加好了：' + p.name);
     },
 
-    // ---------- 从备份恢复：在微信聊天里挑那个备份文件 ----------
-    onRestore: function () {
-      var self = this;
-      wx.chooseMessageFile({
-        count: 1, type: 'file', extension: ['json', 'txt'],
-        success: function (res) {
-          var f = res.tempFiles[0], text;
-          try { text = wx.getFileSystemManager().readFileSync(f.path, 'utf8'); }
-          catch (e) { wx.showToast({ title: '这个文件打不开', icon: 'none' }); return; }
-          var r = S.parseBackup(text);
-          if (r.error) { wx.showModal({ title: '用不了', content: r.error, showCancel: false, confirmColor: '#c8302a' }); return; }
-          var span = r.first ? '（' + r.first + ' 到 ' + r.last + '）' : '';
-          wx.showModal({
-            title: '找到 ' + r.count + ' 条账' + span,
-            content: '「合并」：手机里的账留着，备份里多出来的加进来（推荐）。\n「换成备份」：手机里现在的账全换成备份里的。',
-            confirmText: '合并', confirmColor: '#c8302a', cancelText: '换成备份',
-            success: function (m) {
-              if (m.confirm) { var x = S.importBackup(r.data, 'merge'); self.refresh(); wx.showToast({ title: '加进来 ' + x.added + ' 条', icon: 'none' }); }
-              else if (m.cancel) self.confirmReplace(r.data);
-            }
-          });
-        }
-      });
+    // ----- 开张投入 -----
+    onEquip: function (e) {
+      var fen = C.toFen(e.detail.value);
+      if (isNaN(fen) || fen < 0) return;
+      B.st().equipmentFen = fen; S.save();
     },
-    confirmReplace: function (data) {
+
+    // ----- 备份 -----
+    onBackup: function () { var self = this; backup.save(function () { self.refresh(); }); },
+    onRestore: function () { var self = this; backup.restore(function () { self.refresh(); }); },
+    onClear: function () {
       var self = this;
-      wx.showModal({
-        title: '确定换成备份？', content: '手机里现在的账会被备份里的替换掉，换了就回不去了。',
-        confirmText: '换', confirmColor: '#c8302a', cancelText: '不换了',
-        success: function (m) { if (m.confirm) { S.importBackup(data, 'replace'); self.refresh(); wx.showToast({ title: '已换成备份', icon: 'success' }); } }
-      });
+      wx.showModal({ title: '清空所有记账记录？', content: '商品、价格、目标这些设置会保留。建议先点「存一份」备份。', confirmText: '清空', confirmColor: '#c8302a',
+        success: function (m) {
+          if (!m.confirm) return;
+          wx.showModal({ title: '再确认一次', content: '清空后不能恢复（除非有备份）。', confirmText: '确定清空', confirmColor: '#c8302a',
+            success: function (m2) { if (m2.confirm) { S.clearRecords(); self.refresh(); self.toast('已清空，可以重新开始记账了', 3000); } } });
+        } });
     }
   }
 });

@@ -13,9 +13,17 @@ const RED = '#c8302a', MUTED = '#69584e', WHITE = '#ffffff', DEEP = '#9e211c', I
 const UI = [
   ['undo', DEEP, 'undo'], ['x', MUTED, 'x'], ['gear', MUTED, 'gear'], ['plus', WHITE, 'plus-w'], ['plus', MUTED, 'plus'],
   ['go', WHITE, 'go-w'], ['stop', RED, 'stop'], ['pin', RED, 'pin'], ['clock', MUTED, 'clock'], ['stack', INK, 'stack'],
-  ['stack', MUTED, 'stack-m'], ['pen', MUTED, 'pen'], ['save', MUTED, 'save'], ['save', WHITE, 'save-w'], ['down', MUTED, 'down'], ['cart', INK, 'cart'], ['edit', RED, 'edit']
+  ['stack', MUTED, 'stack-m'], ['pen', MUTED, 'pen'], ['save', MUTED, 'save'], ['save', WHITE, 'save-w'], ['down', MUTED, 'down'], ['cart', INK, 'cart'], ['edit', RED, 'edit'],
+  // 第二版：时段、没出摊的原因、卡片标题、键盘、加减
+  ['sunrise', MUTED, 'sunrise'], ['sun', MUTED, 'sun'], ['moon', MUTED, 'moon'],
+  ['umbrella', MUTED, 'r-umbrella'], ['wrench', MUTED, 'r-wrench'], ['med', MUTED, 'r-med'], ['house', MUTED, 'r-house'], ['bed', MUTED, 'r-bed'], ['dots', MUTED, 'r-dots'],
+  ['flag', INK, 'flag'], ['cal', MUTED, 'cal'], ['del', INK, 'del'], ['calc', INK, 'calc'], ['store', INK, 'store'], ['chart', INK, 'chart'],
+  ['target', INK, 'target'], ['tag', INK, 'tag'], ['egg', INK, 'egg'], ['soup', INK, 'soup'], ['clock', INK, 'clock-i'], ['pin', INK, 'pin-i'],
+  ['cal', INK, 'cal-i'], ['umbrella', INK, 'umbrella-i'], ['save', INK, 'save-i'], ['minus', INK, 'minus'], ['plus', INK, 'plus-i'], ['plus', RED, 'plus-r'],
+  ['edit', MUTED, 'edit-m'], ['x', WHITE, 'x-w'], ['go', RED, 'go-r']
 ];
 const TAB = [['today', 'today'], ['shop', 'shop'], ['chart', 'chart'], ['book', 'book']];
+// 底部中间的「记账」：红圆里一个白色加号（在 custom-tab-bar 里用）
 
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage();

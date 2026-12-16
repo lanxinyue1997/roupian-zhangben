@@ -1,0 +1,251 @@
+<import src="../../tpl/common.wxml" />
+<view class="page">
+  <view class="seg">
+    <view class="{{book === 'biz' ? 'on' : ''}}" data-id="biz" bindtap="onBook">经营账本</view>
+    <view class="{{book === 'life' ? 'on' : ''}}" data-id="life" bindtap="onBook">生活账本</view>
+  </view>
+  <view wx:if="{{nag}}" class="nag" bindtap="onNag" hover-class="pressed"><image class="ic20" src="/images/ui/save.png" /><text>{{nag}}</text></view>
+
+  <!-- ================= 经营账本 ================= -->
+  <block wx:if="{{biz}}">
+    <view wx:if="{{biz.empty}}" class="card empty-card">
+      <image class="mascot-s" src="/images/mascot.png" />
+      <view>还没有记账。去「今日」卖一碗点一下，这里就有了。</view>
+    </view>
+    <block wx:else>
+      <view class="seg sm r5">
+        <view wx:for="{{biz.ranges}}" wx:key="id" class="{{biz.range === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="onRange">{{item.name}}</view>
+      </view>
+      <view wx:if="{{biz.yearNav}}" class="nav year-nav">
+        <view class="nav-b {{biz.yearNav.canPrev ? '' : 'off'}}" data-n="-1" bindtap="onYearNav"><image class="ic20 prev" src="/images/ui/down.png" /></view>
+        <text>{{biz.yearNav.label}}</text>
+        <view class="nav-b {{biz.yearNav.canNext ? '' : 'off'}}" data-n="1" bindtap="onYearNav"><image class="ic20 next" src="/images/ui/down.png" /></view>
+      </view>
+      <!-- 总账 -->
+      <view class="hero-card">
+        <view class="hero-lbl">{{biz.sum.lbl}}<view class="tip" data-tip="{{biz.sum.rule}}" catchtap="onTip">!</view></view>
+        <view class="hero-num"><text>¥</text>{{biz.sum.num}}</view>
+        <view class="hero-sub">{{biz.sum.span}}</view>
+      </view>
+      <view class="card">
+        <view class="kv two">
+          <view wx:for="{{biz.sum.kv}}" wx:key="k"><text class="kv-k">{{item.k}}</text><text class="kv-v">{{item.v}}</text></view>
+        </view>
+        <view class="kv three">
+          <view wx:for="{{biz.sum.kv3}}" wx:key="k"><text class="kv-k">{{item.k}}<text wx:if="{{item.tip}}" class="tip" data-tip="{{item.tip}}" catchtap="onTip">!</text></text><text class="kv-v">{{item.v}}</text></view>
+        </view>
+      </view>
+      <!-- 全年：每月经营利润 -->
+      <view wx:if="{{biz.year}}" class="card">
+        <view class="card-title">每月经营利润<view class="tip" data-tip="每个月“营业额 − 买东西花的钱”加起来，不含一次性支出。红色是赚，绿色是亏。点柱子看那个月是多少。" catchtap="onTip">!</view></view>
+        <template is="bars" data="{{bars: biz.year.bars, src: 'year'}}" />
+        <view class="bm-cap"><text>{{biz.year.cap}} <text class="b {{biz.year.capCls}}">{{biz.year.capV}}</text></text>
+          <view class="link-btn" data-ym="{{biz.year.go}}" bindtap="onYearGo">看这个月的日历 ›</view></view>
+      </view>
+      <!-- 日历 / 柱状图 -->
+      <view wx:if="{{biz.cal}}" class="card">
+        <view class="top-row">
+          <view class="seg sm">
+            <view class="{{biz.cal.view === 'cal' ? 'on' : ''}}" data-id="cal" bindtap="onView">日历</view>
+            <view class="{{biz.cal.view === 'bar' ? 'on' : ''}}" data-id="bar" bindtap="onView">柱状图</view>
+          </view>
+          <view class="nav">
+            <view class="nav-b {{biz.cal.canPrev ? '' : 'off'}}" data-n="-1" bindtap="onMonth"><image class="ic20 prev" src="/images/ui/down.png" /></view>
+            <text>{{biz.cal.label}}</text>
+            <view class="nav-b {{biz.cal.canNext ? '' : 'off'}}" data-n="1" bindtap="onMonth"><image class="ic20 next" src="/images/ui/down.png" /></view>
+          </view>
+        </view>
+        <view wx:if="{{biz.cal.view === 'cal'}}" class="cal-grid">
+          <view wx:for="{{biz.cal.wd}}" wx:key="*this" class="cal-wd">{{item}}</view>
+          <view wx:for="{{biz.cal.cells}}" wx:key="key" class="cal-d {{item.kind}} {{item.today ? 'today' : ''}}" data-d="{{item.date}}" data-kind="{{item.kind}}" bindtap="onCell">
+            <block wx:if="{{item.kind !== 'pad'}}">
+              <text class="n">{{item.n}}</text>
+              <text wx:if="{{item.v}}" class="v">{{item.v}}</text>
+              <view wx:if="{{item.kind === 'rest'}}" class="v rest-v"><image class="ic-xs" src="{{item.icon}}" />休</view>
+            </block>
+          </view>
+        </view>
+        <block wx:else>
+          <view wx:if="{{biz.cal.noBars}}" class="empty center">这个月还没有出摊记录</view>
+          <block wx:else>
+            <template is="bars" data="{{bars: biz.cal.bars, src: 'day', tall: true}}" />
+            <view class="bar-cap" data-d="{{biz.cal.barCap.d}}" bindtap="onBarDay" hover-class="pressed">
+              <text class="b">{{biz.cal.barCap.date}}</text>
+              <view>经营利润 <text class="b {{biz.cal.barCap.cls}}">{{biz.cal.barCap.profit}}</text></view>
+              <view class="muted small">{{biz.cal.barCap.rev}} · 点这里看明细</view>
+            </view>
+          </block>
+        </block>
+        <view class="cal-sum">
+          <text class="kv-k">{{biz.cal.mnum}}月累计经营利润<text class="tip" data-tip="这个月每天“营业额 − 当天买东西花的钱”加起来，不含摊车、广告这类一次性支出。红色是赚，绿色是亏，点日历上的某一天看明细。写“休”的是没出摊的日子；空白的日子什么都没记，点一下可以补记“那天没出摊”。" catchtap="onTip">!</text></text>
+          <text class="b {{biz.cal.totalCls}}">{{biz.cal.total}}</text>
+        </view>
+      </view>
+    </block>
+    <!-- 回本进度 -->
+    <view wx:if="{{biz.payback}}" class="card">
+      <view class="card-title"><image class="ic20" src="/images/ui/store.png" />回本进度<view class="tip" data-tip="{{biz.payback.rule}}" catchtap="onTip">!</view><text class="small">从开张算起</text></view>
+      <view class="pay-num">已经赚回 <text class="b">{{biz.payback.earned}}</text> / {{biz.payback.invest}}</view>
+      <view class="pay-bar {{biz.payback.reached ? 'done' : ''}}"><view class="pay-fill" style="width:{{biz.payback.pct}}%"></view></view>
+      <view wx:if="{{biz.payback.msg}}" class="verdict">{{biz.payback.msg}}</view>
+      <view wx:if="{{biz.payback.daysLeft}}" class="verdict">照现在的速度，大约再出摊 <text class="b up">{{biz.payback.daysLeft}}</text> 天回本</view>
+      <view wx:if="{{biz.payback.calDays}}" class="pay-cal">按最近 30 天的出摊率 {{biz.payback.rate}}%，大约还要 <text class="b">{{biz.payback.calDays}}</text> 天<text class="tip" data-tip="{{biz.payback.calTip}}" catchtap="onTip">!</text></view>
+    </view>
+    <!-- 每天明细 -->
+    <block wx:if="{{biz.detail}}">
+      <view class="sec-head"><text>{{biz.detail.title}}</text><text class="muted small">点一笔能改、能删</text></view>
+      <view wx:if="{{biz.detail.todayEmpty}}" class="card day-card">
+        <view class="ld-head"><text><text class="ld-today">今天</text>{{biz.detail.todayEmpty}}</text></view>
+        <view class="empty small">今天还没记账，记了就会出现在这里</view>
+      </view>
+      <view wx:for="{{biz.detail.days}}" wx:for-item="d" wx:key="date" class="card day-card">
+        <view class="ld-head"><text><text wx:if="{{d.isToday}}" class="ld-today">今天</text>{{d.head}}</text>
+          <text class="ld-sum"><text wx:if="{{d.inT}}" class="up">{{d.inT}}</text><text wx:if="{{d.outT}}"> {{d.outT}}</text></text></view>
+        <view wx:for="{{d.rows}}" wx:key="key" class="list-item" data-tap="{{item.tap}}" data-id="{{item.id}}" data-d="{{item.d}}" data-sku="{{item.sku}}" bindtap="onRow" hover-class="row-on">
+          <view class="bub"><image class="bub-img" src="{{item.icon}}" /></view>
+          <view class="li-main"><view class="li-t">{{item.title}}<text wx:if="{{item.note}}" class="li-note">{{item.note}}</text></view><view wx:if="{{item.sub}}" class="li-s">{{item.sub}}</view></view>
+          <text class="amt {{item.isIn ? 'up' : ''}}">{{item.amt}}</text>
+          <view wx:if="{{item.del}}" class="x" data-id="{{item.id}}" catchtap="onRowDel"><image class="ic18" src="/images/ui/x.png" /></view>
+          <image wx:else class="ic18 chev" src="/images/ui/down.png" />
+        </view>
+      </view>
+      <view wx:if="{{biz.detail.more}}" class="fold" bindtap="onMore">再看 {{biz.detail.more}} 天</view>
+    </block>
+  </block>
+
+  <!-- ================= 生活账本 ================= -->
+  <block wx:if="{{life}}">
+    <view class="top-row">
+      <view class="seg sm">
+        <view class="{{life.mode === 'month' ? 'on' : ''}}" data-id="month" bindtap="onLMode">按月</view>
+        <view class="{{life.mode === 'year' ? 'on' : ''}}" data-id="year" bindtap="onLMode">按年</view>
+      </view>
+      <view class="nav">
+        <view class="nav-b {{life.nav.canPrev ? '' : 'off'}}" data-n="-1" bindtap="onLNav"><image class="ic20 prev" src="/images/ui/down.png" /></view>
+        <text>{{life.nav.label}}</text>
+        <view class="nav-b {{life.nav.canNext ? '' : 'off'}}" data-n="1" bindtap="onLNav"><image class="ic20 next" src="/images/ui/down.png" /></view>
+      </view>
+    </view>
+    <view class="hero-card">
+      <view class="hero-lbl">{{life.hero.lbl}}</view>
+      <view class="hero-num"><text>¥</text>{{life.hero.num}}</view>
+      <view class="hero-sub">{{life.hero.sub}}</view>
+    </view>
+    <view class="card">
+      <view class="kv two">
+        <view wx:for="{{life.kv}}" wx:key="k"><text class="kv-k">{{item.k}}<text wx:if="{{item.tip}}" class="tip" data-tip="{{item.tip}}" catchtap="onTip">!</text></text><text class="kv-v {{item.cls}}">{{item.v}}</text></view>
+      </view>
+    </view>
+    <view wx:if="{{life.empty}}" class="card empty-card"><image class="mascot-s" src="/images/mascot.png" /><view>{{life.empty}}</view></view>
+    <view wx:if="{{life.trend}}" class="card">
+      <view class="top-row"><view class="card-title">每月趋势</view>
+        <view class="seg sm">
+          <view class="{{life.trend.kind === 'out' ? 'on' : ''}}" data-id="out" bindtap="onLTrend">支出</view>
+          <view class="{{life.trend.kind === 'in' ? 'on' : ''}}" data-id="in" bindtap="onLTrend">收入</view>
+          <view class="{{life.trend.kind === 'bal' ? 'on' : ''}}" data-id="bal" bindtap="onLTrend">结余</view>
+        </view></view>
+      <template is="bars" data="{{bars: life.trend.bars, src: 'life'}}" />
+      <view class="bm-cap"><text>{{life.trend.cap}} <text class="b {{life.trend.capCls}}">{{life.trend.capV}}</text></text>
+        <view class="link-btn" data-ym="{{life.trend.go}}" bindtap="onLGo">看这个月明细 ›</view></view>
+    </view>
+    <view wx:if="{{life.rank}}" class="card">
+      <view class="top-row"><view class="card-title">{{life.rank.title}}</view>
+        <view class="seg sm">
+          <view class="{{life.rank.kind === 'out' ? 'on' : ''}}" data-id="out" bindtap="onLRank">支出</view>
+          <view class="{{life.rank.kind === 'in' ? 'on' : ''}}" data-id="in" bindtap="onLRank">收入</view>
+        </view></view>
+      <view wx:if="{{!life.rank.rows.length}}" class="empty">{{life.rank.empty}}</view>
+      <view wx:for="{{life.rank.rows}}" wx:key="id" class="rank-row">
+        <image class="ic28" src="{{item.icon}}" /><text class="rk-n">{{item.name}}</text>
+        <view class="rk-bar"><view class="rk-fill {{life.rank.kind}}" style="width:{{item.w}}%"></view></view>
+        <text class="rk-v">{{item.v}}<text class="rk-p">{{item.pct}}%</text></text>
+      </view>
+    </view>
+    <view wx:if="{{life.loan}}" class="card">
+      <view class="card-title">借钱还钱<view class="tip" data-tip="按人分开算，所有日子加在一起：我欠某人 = 借他的 − 还他的；某人欠我 = 借给他的 − 他还我的。只按账本里记过的算，以前借的没记过的话，这里会算少。这些钱不算进收入、支出和结余。" catchtap="onTip">!</view></view>
+      <view class="kv two"><view><text class="kv-k">我还欠别人</text><text class="kv-v">{{life.loan.owe}}</text></view><view><text class="kv-k">别人还欠我</text><text class="kv-v">{{life.loan.owed}}</text></view></view>
+      <view wx:if="{{life.loan.oweList.length}}" class="loan-h">我欠的</view>
+      <view wx:for="{{life.loan.oweList}}" wx:key="who" class="loan-row"><text>{{item.who}}</text><text class="b">{{item.v}}</text></view>
+      <view wx:if="{{life.loan.owedList.length}}" class="loan-h">欠我的</view>
+      <view wx:for="{{life.loan.owedList}}" wx:key="who" class="loan-row"><text>{{item.who}}</text><text class="b">{{item.v}}</text></view>
+      <view wx:if="{{life.loan.settled}}" class="loan-sub">已经两清的：{{life.loan.settled}} 人</view>
+      <view class="loan-sub">记借钱还钱：点下面的「+」→「借还」</view>
+    </view>
+    <view wx:for="{{life.days}}" wx:for-item="d" wx:key="date" class="card day-card">
+      <view class="ld-head"><text>{{d.head}}</text><text class="ld-sum"><text wx:if="{{d.inT}}" class="up">{{d.inT}}</text><text wx:if="{{d.outT}}"> {{d.outT}}</text></text></view>
+      <view wx:for="{{d.rows}}" wx:key="id" class="list-item" data-id="{{item.id}}" bindtap="onLEdit" hover-class="row-on">
+        <view class="bub"><image class="bub-img" src="{{item.icon}}" /></view>
+        <view class="li-main"><view class="li-t">{{item.title}}<text wx:if="{{item.note}}" class="li-note">{{item.note}}</text></view><view wx:if="{{item.sub}}" class="li-s">{{item.sub}}</view></view>
+        <text class="amt {{item.cls}}">{{item.amt}}</text>
+        <view class="x" data-id="{{item.id}}" catchtap="onLDel"><image class="ic18" src="/images/ui/x.png" /></view>
+      </view>
+    </view>
+  </block>
+  <view class="tab-space"></view>
+</view>
+
+<!-- ========== 弹出面板 ========== -->
+<view wx:if="{{sheet}}" class="mask" bindtap="closeSheet">
+  <view class="sheet" catchtap="noop">
+    <!-- 某一天 -->
+    <block wx:if="{{sheet.kind === 'day'}}">
+      <view class="sheet-h">{{sheet.title}}</view>
+      <view class="day-hero"><text class="kv-k">当天经营利润<text class="tip" data-tip="{{sheet.rule}}" catchtap="onTip">!</text></text><text class="dh-v {{sheet.cls}}">{{sheet.profit}}</text></view>
+      <view class="kv"><view><text class="kv-k">营业额</text><text class="kv-v">{{sheet.revenue}}</text></view><view><text class="kv-k">买东西</text><text class="kv-v">{{sheet.purchase}}</text></view></view>
+      <block wx:if="{{sheet.sold.length}}"><view class="sub">卖了</view>
+        <view wx:for="{{sheet.sold}}" wx:key="id" class="dd-row"><text>{{item.name}}</text><text class="b">{{item.qty}}</text></view></block>
+      <block wx:if="{{sheet.ses.length}}"><view class="sub">分时段</view>
+        <view wx:for="{{sheet.ses}}" wx:key="k" class="dd-row"><text class="dd-l"><image class="ic18" src="{{item.icon}}" />{{item.name}}</text><text class="b">{{item.v}}</text></view></block>
+      <block wx:if="{{sheet.buys.length || sheet.fixed}}"><view class="sub">买的东西</view>
+        <view wx:for="{{sheet.buys}}" wx:key="id" class="dd-row"><text>{{item.text}}<text wx:if="{{item.once}}" class="ptag once">一次性</text></text><text class="b">{{item.v}}</text></view>
+        <view wx:if="{{sheet.fixed}}" class="dd-row"><text>旧版固定开销</text><text class="b">{{sheet.fixed}}</text></view></block>
+      <block wx:if="{{sheet.trips}}"><view class="sub">{{sheet.tripsHead}}</view>
+        <view wx:for="{{sheet.trips}}" wx:key="id" class="trip-row" data-id="{{item.id}}" bindtap="onTripRow" hover-class="pressed">
+          <text class="tr-n">第{{item.no}}趟</text><text class="tr-t">{{item.time}}</text><text class="tr-p">{{item.place}}</text><text class="tr-d">{{item.dur}}</text><image class="ic16" src="/images/ui/edit-m.png" />
+        </view></block>
+      <block wx:if="{{sheet.hrs}}"><view class="sub">出摊时长</view>
+        <view wx:for="{{sheet.hrs}}" wx:key="k" class="hrow">
+          <text class="dd-l"><image class="ic18" src="{{item.icon}}" />{{item.name}}</text>
+          <view class="step {{item.v ? '' : 'off'}}" data-k="{{item.k}}" data-n="-1" bindtap="onHourStep"><image class="ic18" src="/images/ui/minus.png" /></view>
+          <text class="hval">{{item.v}} 小时</text>
+          <view class="step" data-k="{{item.k}}" data-n="1" bindtap="onHourStep"><image class="ic18" src="/images/ui/plus-i.png" /></view>
+        </view></block>
+      <view wx:if="{{sheet.cheer}}" class="cheer">{{sheet.cheer}}</view>
+      <view class="btn ghost big wide" bindtap="closeSheet">关闭</view>
+    </block>
+    <!-- 某天某个规格的每一笔 -->
+    <block wx:elif="{{sheet.kind === 'sales'}}">
+      <view class="sheet-h">{{sheet.title}}</view>
+      <view class="hint">{{sheet.sub}}</view>
+      <view wx:for="{{sheet.rows}}" wx:key="id" class="list-item">
+        <view class="li-main"><view class="li-t">{{item.qty}}</view><view class="li-s"><text class="per-tag per-{{item.per}}">{{item.perName}}</text><text>{{item.time}}</text></view></view>
+        <text class="amt">{{item.v}}</text>
+        <view class="x" data-id="{{item.id}}" bindtap="onSaleDel"><image class="ic18" src="/images/ui/x.png" /></view>
+      </view>
+      <view class="btn ghost big wide" bindtap="closeSheet">关闭</view>
+    </block>
+    <!-- 改盘点 -->
+    <block wx:elif="{{sheet.kind === 'stock'}}">
+      <view class="sheet-h">{{sheet.title}}</view>
+      <view class="row2 tight">
+        <view><view class="label">带了几{{sheet.unit}}</view><input class="input" type="number" value="{{sheet.b}}" data-k="sheet.b" bindinput="onSheetInput" /></view>
+        <view><view class="label">剩下几{{sheet.unit}}</view><input class="input" type="number" value="{{sheet.l}}" data-k="sheet.l" bindinput="onSheetInput" /></view>
+      </view>
+      <view class="row2">
+        <view class="btn ghost big" bindtap="onStockDel">删掉这条</view>
+        <view class="btn red big" bindtap="onStockOk" hover-class="pressed">改好了</view>
+      </view>
+    </block>
+    <!-- 没出摊的日子 -->
+    <block wx:elif="{{sheet.kind === 'restday'}}">
+      <view class="sheet-h">{{sheet.title}}</view>
+      <view class="rest-show"><image class="ic32" src="{{sheet.icon}}" /><text class="b">没出摊：{{sheet.text}}</text></view>
+      <view class="btn ghost big wide" bindtap="onRestChange">改原因</view>
+      <view class="btn ghost big wide" bindtap="onRestUndo">其实出摊了 / 标错了，撤销</view>
+      <view class="btn red big wide" bindtap="closeSheet">关闭</view>
+    </block>
+    <block wx:elif="{{sheet.kind === 'trip'}}"><template is="tripSheet" data="{{...sheet}}" /></block>
+    <block wx:elif="{{sheet.kind === 'rest'}}"><template is="restSheet" data="{{...sheet}}" /></block>
+  </view>
+</view>
+<template is="toast" data="{{toast: toast, tabbed: true}}" />

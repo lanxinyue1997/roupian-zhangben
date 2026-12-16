@@ -1,0 +1,83 @@
+<view class="entry">
+  <view class="top">
+    <view wx:if="{{v.edit}}" class="en-title">改一笔<text>{{v.bookName}}</text></view>
+    <view wx:else class="seg">
+      <view class="{{e.book === 'life' ? 'on' : ''}}" data-id="life" bindtap="onBook">生活账本</view>
+      <view class="{{e.book === 'biz' ? 'on' : ''}}" data-id="biz" bindtap="onBook">经营账本</view>
+    </view>
+    <view wx:if="{{v.dirs.length}}" class="dirs">
+      <view wx:for="{{v.dirs}}" wx:key="id" class="dir {{e.dir === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="onDir">{{item.name}}</view>
+    </view>
+  </view>
+
+  <!-- 分类 -->
+  <scroll-view scroll-y class="cats-wrap">
+    <view wx:if="{{v.loan}}" class="loan-grid">
+      <view class="lg-h">我找别人借</view>
+      <view class="lg-row">
+        <block wx:for="{{v.loan}}" wx:key="id"><view wx:if="{{item.side === 'p'}}" class="loan-btn {{e.cat === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="onCat">
+          <image class="ic32" src="{{item.icon}}" /><text class="lb-t">{{item.name}}</text><text class="lb-d {{item.inOut}}">{{item.inOut === 'in' ? '钱进来' : '钱出去'}}</text>
+        </view></block>
+      </view>
+      <view class="lg-h">别人找我借</view>
+      <view class="lg-row">
+        <block wx:for="{{v.loan}}" wx:key="id"><view wx:if="{{item.side === 'b'}}" class="loan-btn {{e.cat === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="onCat">
+          <image class="ic32" src="{{item.icon}}" /><text class="lb-t">{{item.name}}</text><text class="lb-d {{item.inOut}}">{{item.inOut === 'in' ? '钱进来' : '钱出去'}}</text>
+        </view></block>
+      </view>
+      <view class="lg-note">借还的钱不算收入和支出，在「账本 → 生活账本」里按人算谁欠谁</view>
+    </view>
+    <view wx:else class="cats">
+      <view wx:for="{{v.cats}}" wx:key="id" class="cat {{e.cat === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="onCat">
+        <view class="cb"><image class="cb-img" src="{{item.icon}}" /></view><text>{{item.name}}</text>
+      </view>
+      <view wx:if="{{v.canAdd}}" class="cat" bindtap="onAddCat" hover-class="pressed">
+        <view class="cb add"><image class="ic24" src="/images/ui/plus.png" /></view><text>添加</text>
+      </view>
+    </view>
+  </scroll-view>
+
+  <!-- 金额 + 键盘 -->
+  <view class="pad">
+    <view class="amt-row">
+      <view class="cn"><image class="ic24" src="{{v.cnIcon}}" /><text>{{v.cn}}</text></view>
+      <view class="num {{v.inDir ? 'in' : 'out'}}"><text class="n">{{v.amt}}</text><text wx:if="{{v.eq}}" class="eq">{{v.eq}}</text></view>
+    </view>
+    <view class="meta">
+      <view class="date-btn" bindtap="onDate" hover-class="pressed"><image class="ic18" src="/images/ui/cal.png" /><text>{{v.dateText}}</text></view>
+      <input class="note" value="{{v.text}}" maxlength="{{v.max}}" placeholder="{{v.ph}}" bindinput="onText" />
+    </view>
+    <view wx:if="{{v.who}}" class="for-row">
+      <text class="fr-h">{{v.who.head}}</text>
+      <view wx:for="{{v.who.list}}" wx:key="who" class="fchip {{e.who === item.who ? 'on' : ''}}" data-who="{{item.who}}" bindtap="onWho">{{item.text}}</view>
+    </view>
+    <view wx:if="{{v.fors}}" class="for-row">
+      <text class="fr-h">算给<text class="tip" data-tip="选了商品，这笔钱只算进它的成本；「通用」按营业额比例分给所有商品；「一次性」是摊车、广告这类，不算进当天利润和单份成本，只算进总账和回本。" catchtap="onTip">!</text></text>
+      <view wx:for="{{v.fors}}" wx:key="id" class="fchip {{e.forPid === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="onFor">{{item.name}}</view>
+    </view>
+    <view class="keys">
+      <block wx:for="{{v.keys}}" wx:key="*this">
+        <view wx:if="{{item === 'del'}}" class="key" data-k="del" bindtap="onKey" hover-class="key-on" hover-stay-time="60"><image class="ic28" src="/images/ui/del.png" /></view>
+        <view wx:elif="{{item === 'again'}}" class="key {{v.edit ? 'k-del' : 'k-again'}}" data-k="{{v.edit ? 'delete' : 'again'}}" bindtap="onKey" hover-class="key-on">{{v.edit ? '删除' : '再记'}}</view>
+        <view wx:elif="{{item === 'ok'}}" class="key k-ok" data-k="ok" bindtap="onKey" hover-class="key-on">{{v.edit ? '改好了' : '完成'}}</view>
+        <view wx:else class="key" data-k="{{item}}" bindtap="onKey" hover-class="key-on" hover-stay-time="60">{{item === '-' ? '−' : item}}</view>
+      </block>
+    </view>
+  </view>
+</view>
+
+<view wx:if="{{sheet}}" class="mask" bindtap="closeSheet">
+  <view class="sheet" catchtap="noop">
+    <view class="sheet-h">记到哪一天</view>
+    <view class="chips">
+      <view wx:for="{{sheet.quick}}" wx:key="d" class="chip big-chip {{sheet.date === item.d ? 'on' : ''}}" data-d="{{item.d}}" bindtap="onPickDate">{{item.name}}</view>
+    </view>
+    <picker mode="date" value="{{sheet.date}}" end="{{sheet.today}}" bindchange="onPickDate">
+      <view class="btn ghost big wide"><image class="ic20" src="/images/ui/cal.png" />选更早的日子</view>
+    </picker>
+    <view class="btn ghost big wide" bindtap="closeSheet">取消</view>
+  </view>
+</view>
+
+<import src="../../tpl/common.wxml" />
+<template is="toast" data="{{toast: toast}}" />

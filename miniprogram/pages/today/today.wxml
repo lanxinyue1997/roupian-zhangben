@@ -1,30 +1,48 @@
+<import src="../../tpl/common.wxml" />
 <view class="page">
   <view class="date">{{dateText}}</view>
 
-  <!-- 出摊 / 收摊 -->
-  <view wx:if="{{!trip}}" class="start-btn" bindtap="onStart" hover-class="pressed">
-    <image class="ic24" src="/images/ui/go-w.png" />
-    <text>开始出摊</text>
+  <!-- 收摊后 / 很久没备份时的提醒 -->
+  <view wx:if="{{banner}}" class="banner">
+    <image class="ic24" src="/images/ui/save-i.png" />
+    <view class="bn-t">{{banner.l1}}<view>{{banner.l2}}</view></view>
+    <view class="btn red sm" bindtap="onBannerSave" hover-class="pressed">存一份</view>
+    <view class="x sm" bindtap="onBannerOff" hover-class="pressed"><image class="ic16" src="/images/ui/x.png" /></view>
   </view>
-  <view wx:else class="stall-bar">
+
+  <!-- 出摊状态条 -->
+  <view wx:if="{{bar.kind === 'stale'}}" class="stall-bar warn">
+    <view class="sb-main"><view class="b">上一趟忘了收摊</view><view class="sb-time">{{bar.text}}</view></view>
+    <view class="btn red sm" data-k="stale" bindtap="onBar" hover-class="pressed">补收摊时间</view>
+  </view>
+  <view wx:elif="{{bar.kind === 'on'}}" class="stall-bar">
     <view class="sb-main">
-      <view class="sb-l1"><view class="sb-dot"></view><text class="sb-on">出摊中</text><text wx:if="{{trip.place}}" class="sb-place">· {{trip.place}}</text></view>
-      <view class="sb-time">{{trip.start}} 出摊 · 已摆 <text class="b">{{trip.dur}}</text></view>
+      <view class="sb-l1"><view class="sb-dot"></view><text class="sb-on">出摊中</text>
+        <view class="sb-place" data-k="edit" bindtap="onBar"><image class="ic16" src="/images/ui/pin.png" /><text>{{bar.place || '没填地点'}}</text></view>
+      </view>
+      <view class="sb-time" data-k="edit" bindtap="onBar">{{bar.start}} 出摊 · 已摆 <text class="b">{{bar.dur}}</text></view>
     </view>
-    <view class="sb-close" bindtap="onClose" hover-class="pressed">
-      <image class="ic20" src="/images/ui/stop.png" /><text>收摊</text>
-    </view>
+    <view class="sb-close" data-k="close" bindtap="onBar" hover-class="pressed"><image class="ic20" src="/images/ui/stop.png" /><text>收摊</text></view>
   </view>
+  <view wx:elif="{{bar.kind === 'rest'}}" class="stall-bar rest">
+    <image class="ic24" src="{{bar.icon}}" />
+    <view class="sb-main b">今天休息：{{bar.text}}</view>
+    <view class="btn ghost sm" data-k="unrest" bindtap="onBar" hover-class="pressed">撤销</view>
+  </view>
+  <block wx:else>
+    <view class="start-btn" data-k="start" bindtap="onBar" hover-class="pressed"><image class="ic24" src="/images/ui/go-w.png" /><text>开始出摊</text></view>
+    <view wx:if="{{bar.canRest}}" class="rest-link" data-k="rest" bindtap="onBar">今天不出摊</view>
+  </block>
 
   <!-- 卖一份，点一下 -->
   <view class="card sell-card">
-    <view class="card-title">卖一份，点一下</view>
-    <view wx:if="{{noProducts}}" class="empty">还没有要卖的东西，去「店铺」添加。</view>
+    <view class="sell-head"><text>卖一份，点一下</text><view class="gear" bindtap="onPrices" hover-class="pressed"><image class="ic22" src="/images/ui/gear.png" /></view></view>
+    <view wx:if="{{noProducts}}" class="empty">还没有“现卖现记”的商品，去「店铺」添加。</view>
     <view wx:for="{{groups}}" wx:for-item="g" wx:key="id" class="prod-row">
       <view class="prod-name">{{g.name}}</view>
       <view class="sku-grid">
         <view wx:for="{{g.tiles}}" wx:key="id" class="sku-tile" data-sku="{{item.id}}" bindtap="onSell" hover-class="tile-pressed" hover-stay-time="80">
-          <view class="st-top"><image class="st-ic" src="/images/cat/{{item.icon}}.png" /><text class="st-n {{item.long ? 'long' : ''}}">{{item.name}}</text></view>
+          <view class="st-top"><image class="st-ic" src="{{item.icon}}" /><text class="st-n {{item.long ? 'long' : ''}}">{{item.name}}</text></view>
           <view class="st-plus">+1</view>
           <view class="st-cnt"><text class="st-price">{{item.price}}</text><text>已卖 <text class="b">{{item.sold}}</text></text></view>
         </view>
@@ -33,7 +51,7 @@
     <view wx:if="{{singles.length}}" class="prod-row">
       <view class="sku-grid">
         <view wx:for="{{singles}}" wx:key="id" class="sku-tile" data-sku="{{item.id}}" bindtap="onSell" hover-class="tile-pressed" hover-stay-time="80">
-          <view class="st-top"><image class="st-ic" src="/images/cat/{{item.icon}}.png" /><text class="st-n {{item.long ? 'long' : ''}}">{{item.name}}</text></view>
+          <view class="st-top"><image class="st-ic" src="{{item.icon}}" /><text class="st-n {{item.long ? 'long' : ''}}">{{item.name}}</text></view>
           <view class="st-plus">+1</view>
           <view class="st-cnt"><text class="st-price">{{item.price}}</text><text>已卖 <text class="b">{{item.sold}}</text></text></view>
         </view>
@@ -46,42 +64,105 @@
       <view wx:if="{{!just.gone}}" class="just-btn" bindtap="onJustUndo" hover-class="pressed"><image class="ic18" src="/images/ui/undo.png" />撤销</view>
       <view wx:else class="just-btn back" bindtap="onJustRedo" hover-class="pressed">找回来</view>
     </view>
+    <view class="row2 sell-more">
+      <view class="btn ghost" bindtap="onBatch" hover-class="pressed"><image class="ic20" src="/images/ui/stack-m.png" />一次记好几份</view>
+      <view class="btn ghost" bindtap="onExtra" hover-class="pressed"><image class="ic20" src="/images/ui/pen.png" />直接登记营业额</view>
+    </view>
   </view>
 
   <!-- 今天卖的 -->
   <view class="card">
-    <view class="list-head"><text class="b">今天卖的</text><text class="muted">共 {{salesCount || 0}} 笔</text></view>
-    <view wx:if="{{!sales.length}}" class="empty">还没开张，点上面的红按钮记第一笔。</view>
+    <view class="list-head"><text class="b">今天卖的</text><text class="muted">共 {{salesCount}} 笔</text></view>
+    <view wx:if="{{!salesCount}}" class="empty">还没开张，点上面的红按钮记第一笔。</view>
     <view wx:for="{{sales}}" wx:key="id" class="list-item">
       <view class="li-main">
         <view class="li-t">{{item.title}}</view>
-        <view class="li-s"><text class="per-tag per-{{item.per}}">{{item.perName}}</text><text>{{item.time}}</text></view>
+        <view class="li-s"><text class="per-tag per-{{item.per}}" data-id="{{item.id}}" catchtap="onPeriodTag">{{item.perName}}</text><text>{{item.time}}</text></view>
       </view>
       <text class="amt">{{item.amt}}</text>
-      <view class="x" data-id="{{item.id}}" bindtap="onDelSale" hover-class="pressed"><image class="ic18" src="/images/ui/x.png" /></view>
+      <view class="x" data-id="{{item.id}}" bindtap="onDel" hover-class="pressed"><image class="ic18" src="/images/ui/x.png" /></view>
     </view>
-    <view wx:if="{{salesMore}}" class="fold" bindtap="onMoreSales">{{showAllSales ? '收起' : '还有 ' + salesMore + ' 笔，点开看'}}</view>
+    <view wx:if="{{salesMore}}" class="fold" data-k="showAllSales" bindtap="onFold">{{showAllSales ? '收起' : '还有 ' + salesMore + ' 笔，点开看'}}</view>
   </view>
 
-  <!-- 今天赚了 -->
-  <view class="hero">
-    <image class="mascot" src="/images/mascot.png" />
-    <view class="hero-lbl">{{hero.loss ? '今天暂时亏' : '今天赚了'}}<text wx:if="{{hero.est}}" class="tag-est" bindtap="onEstTip">估</text></view>
-    <view class="hero-num"><text class="yen">¥</text>{{hero.profit}}</view>
-    <view class="hero-two">
-      <view class="h2"><view class="h2-l">收回来</view><view class="h2-v">{{hero.revenue}}</view></view>
-      <view class="h2"><view class="h2-l">花出去<text wx:if="{{hero.est}}" class="tag-est">估</text></view><view class="h2-v">{{hero.spent}}</view></view>
+  <!-- 今日概况：出摊中收起成一行红卡 -->
+  <view wx:if="{{!board.open}}" class="hero mini" bindtap="onBoardToggle" hover-class="pressed">
+    <view class="bh-main">
+      <view class="bh-lbl">{{board.loss ? '今天暂时亏' : '今天赚了'}}<text wx:if="{{board.est}}" class="tag-est">估</text></view>
+      <view class="bh-num">{{board.profitY}}</view>
     </view>
-    <view wx:if="{{hero.goal}}" class="hero-goal">
-      <view class="hg-t"><text>今天目标 {{hero.goal.text}}</text><text>{{hero.goal.reached ? '达成了！' : '完成 ' + hero.goal.pct + '%'}}</text></view>
-      <view class="hg-bar"><view class="hg-fill" style="width:{{hero.goal.pct}}%"></view></view>
+    <view class="bh-side">
+      <text>已卖 <text class="b">{{board.bowls}}</text> {{board.unit}}</text>
+      <block wx:if="{{board.goal}}">
+        <text>{{board.goal.reached ? '目标达成' : '目标完成 ' + board.goal.pct + '%'}}</text>
+        <view class="hg-bar"><view class="hg-fill" style="width:{{board.goal.pct}}%"></view></view>
+      </block>
     </view>
+    <image class="ic20 rot" src="/images/ui/x-w.png" style="display:none" />
+    <view class="bh-more">展开</view>
   </view>
-  <view class="pchips">
-    <view wx:for="{{chips}}" wx:key="id" class="pchip">
-      <image class="pc-ic" src="/images/cat/{{item.icon}}.png" />
-      <view class="pq">{{item.qty}}<text class="unit">{{item.unit}}</text></view>
-      <view class="pn">{{item.name}}</view>
+  <block wx:else>
+    <view class="sec-head" bindtap="onBoardToggle"><text>今日概况</text><text class="muted small">收起</text></view>
+    <view class="hero">
+      <image class="mascot" src="/images/mascot.png" />
+      <view class="hero-lbl">{{board.loss ? '今天暂时亏' : '今天赚了'}}<text wx:if="{{board.est}}" class="tag-est" data-tip="{{board.estTip}}" catchtap="onTip">估 !</text></view>
+      <view class="hero-num"><text class="yen">¥</text>{{board.profit}}</view>
+      <view class="hero-two">
+        <view class="h2"><view class="h2-l">收回来</view><view class="h2-v">{{board.revenue}}</view></view>
+        <view class="h2"><view class="h2-l">花出去<text wx:if="{{board.est}}" class="tag-est">估</text></view><view class="h2-v">{{board.spent}}</view></view>
+      </view>
+    </view>
+    <view class="pchips">
+      <view wx:for="{{board.chips}}" wx:key="id" class="pchip">
+        <image class="pc-ic" src="{{item.icon}}" />
+        <view class="pq">{{item.qty}}<text class="unit">{{item.unit}}</text></view>
+        <view class="pn">{{item.name}}</view>
+      </view>
+      <view wx:if="{{board.total !== null}}" class="pchip total">
+        <image class="pc-ic sm" src="/images/ui/stack.png" />
+        <view class="pq">{{board.total}}<text class="unit">份</text></view>
+        <view class="pn">合计</view>
+      </view>
+    </view>
+    <!-- 目标：整块可以点，点了改目标 -->
+    <view wx:if="{{!board.goal}}" class="goal-box empty-goal" bindtap="onGoal" hover-class="pressed"><image class="ic22" src="/images/ui/flag.png" />设个今天的目标，看着更有劲</view>
+    <view wx:else class="goal-box {{board.goal.reached ? 'done' : ''}}" bindtap="onGoal" hover-class="pressed">
+      <view class="goal-head"><text class="gt"><image class="ic18" src="/images/ui/flag.png" />今天目标 {{board.goal.text}}</text><text class="edit">改</text></view>
+      <block wx:if="{{board.goal.reached}}">
+        <view class="done-title">目标达成！</view>
+        <view class="done-sub">{{board.goal.sub}}</view>
+        <view class="stamp">达成</view>
+      </block>
+      <block wx:else>
+        <view class="goal-left">{{board.goal.left}}</view>
+        <view class="goal-bar"><view class="goal-fill" style="width:{{board.goal.pct}}%"></view></view>
+        <view class="goal-pct"><text>完成 {{board.goal.pct}}%</text><text>{{board.goal.done}}</text></view>
+      </block>
+    </view>
+    <!-- 今天出了哪几趟（点了能改时间、地点） -->
+    <view wx:if="{{board.trips}}" class="card">
+      <view class="card-title"><image class="ic20" src="/images/ui/clock-i.png" />今天出摊<view class="tip" data-tip="点「开始出摊」「收摊」自动记时间，出摊时长 = 每一趟的收摊时间 − 出摊时间，加起来。时薪 = 今天赚的 ÷ 出摊时长。点某一趟可以改时间和地点。" catchtap="onTip">!</view><text class="small">{{board.trips.hrs}}</text></view>
+      <view wx:for="{{board.trips.rows}}" wx:key="id" class="trip-row" data-id="{{item.id}}" bindtap="onTripRow" hover-class="pressed">
+        <text class="tr-n">第{{item.no}}趟</text><text class="tr-t">{{item.time}}</text><text class="tr-p">{{item.place}}</text><text class="tr-d">{{item.dur}}</text>
+        <image class="ic16" src="/images/ui/edit-m.png" />
+      </view>
+    </view>
+  </block>
+
+  <!-- 收摊盘点（茶叶蛋这类，按趟填） -->
+  <view wx:if="{{stock}}" class="card">
+    <view class="card-title"><image class="ic20" src="/images/ui/egg.png" />收摊盘点<view class="tip" data-tip="出摊时填带了几个，收摊时填剩几个，自动算卖了多少。每一趟分开填。" catchtap="onTip">!</view><text wx:if="{{stock.no}}" class="small">第 {{stock.no}} 趟</text></view>
+    <view wx:for="{{stock.rows}}" wx:key="id" class="stock-row">
+      <view><text class="b">{{item.name}}</text> <text class="muted">{{item.price}}/{{item.unit}}</text></view>
+      <view class="row2 tight">
+        <view><view class="label">带了几{{item.unit}}</view><input class="input" type="number" value="{{item.brought}}" data-id="{{item.id}}" data-f="b" bindblur="onStockInput" /></view>
+        <view><view class="label">剩下几{{item.unit}}</view><input class="input" type="number" value="{{item.left}}" data-id="{{item.id}}" data-f="l" bindblur="onStockInput" /></view>
+      </view>
+      <view class="stock-res">
+        <text wx:if="{{item.waiting}}" class="muted">收摊时填剩几{{item.unit}}，就算出卖了多少</text>
+        <text wx:else>卖了 <text class="b">{{item.sold}}</text> {{item.unit}} = <text class="b">{{item.amt}}</text></text>
+        <text wx:if="{{item.warn}}" class="red"> 剩下的比带的还多？检查一下</text>
+      </view>
     </view>
   </view>
 
@@ -90,48 +171,200 @@
     <view class="card-title"><image class="ic20" src="/images/ui/cart.png" />今天买东西<text class="small">点一下记一笔</text></view>
     <view class="cats">
       <view wx:for="{{cats}}" wx:key="id" class="cat" data-cat="{{item.id}}" bindtap="onBuy" hover-class="pressed">
-        <view class="ci"><image class="ci-img" src="/images/cat/{{item.icon}}.png" /></view>
-        <text>{{item.name}}</text>
+        <view class="ci"><image class="ci-img" src="{{item.icon}}" /></view><text>{{item.name}}</text>
+      </view>
+      <view class="cat" bindtap="onAddCat" hover-class="pressed">
+        <view class="ci add"><image class="ic28" src="/images/ui/plus.png" /></view><text>添加</text>
       </view>
     </view>
-    <view wx:for="{{buys}}" wx:key="id" class="list-item">
-      <view class="li-main"><view class="li-t">{{item.title}}<text wx:if="{{item.once}}" class="ptag">一次性</text></view></view>
-      <text class="amt">{{item.amt}}</text>
-      <view class="x" data-id="{{item.id}}" bindtap="onDelBuy" hover-class="pressed"><image class="ic18" src="/images/ui/x.png" /></view>
-    </view>
     <view wx:if="{{!buys.length}}" class="empty small-empty">今天还没记。买了肉、粉这些，点上面的图标记一笔。</view>
+    <block wx:else>
+      <view class="list-head buy-head"><text class="b">今天买的</text><text class="muted">今天已花 <text class="b ink">{{buyTotal}}</text></text></view>
+      <view wx:for="{{buys}}" wx:key="id" class="list-item">
+        <view class="li-main">
+          <view class="li-t">{{item.title}}<text wx:if="{{item.prod}}" class="ptag">{{item.prod}}</text><text wx:if="{{item.once}}" class="ptag once">一次性</text></view>
+          <view class="li-s">{{item.time}}</view>
+        </view>
+        <text class="amt">{{item.amt}}</text>
+        <view class="x" data-id="{{item.id}}" bindtap="onDel" hover-class="pressed"><image class="ic18" src="/images/ui/x.png" /></view>
+      </view>
+      <view wx:if="{{buysMore}}" class="fold" data-k="showAllBuys" bindtap="onFold">{{showAllBuys ? '收起' : '还有 ' + buysMore + ' 条'}}</view>
+      <view wx:if="{{onceTotal}}" class="sum-line">另有一次性支出 {{onceTotal}}，不算进今天的利润</view>
+    </block>
   </view>
-
-  <view class="bottom-space"></view>
+  <view class="tab-space"></view>
 </view>
 
-<!-- 记买东西的面板 -->
-<view wx:if="{{sheet}}" class="mask" bindtap="onSheetClose">
-  <view class="sheet" catchtap="noop">
-    <view class="sheet-h">记一笔：{{sheet.name}}</view>
-    <view class="field">
-      <view class="label">{{sheet.other ? '买了什么' : '备注（可不填）'}}</view>
-      <input class="input" value="{{sheet.note}}" bindinput="onNote" maxlength="40" placeholder="{{sheet.other ? '例如 一次性筷子' : '例如 猪后腿 5 斤'}}" focus="{{sheet.other}}" />
-    </view>
-    <view class="field">
-      <view class="label">金额（元）</view>
-      <input class="input big" type="digit" value="{{sheet.amount}}" bindinput="onAmount" placeholder="例如 85.5" focus="{{!sheet.other}}" />
-    </view>
-    <view class="chips">
-      <view class="chip" data-add="10" bindtap="onAddAmt">+10</view><view class="chip" data-add="20" bindtap="onAddAmt">+20</view>
-      <view class="chip" data-add="50" bindtap="onAddAmt">+50</view><view class="chip" data-add="100" bindtap="onAddAmt">+100</view>
-      <view class="chip" data-add="0" bindtap="onAddAmt">清空</view>
-    </view>
-    <view class="label">给哪个商品买的</view>
-    <view class="chips">
-      <view wx:for="{{sheet.fors}}" wx:key="id" class="chip {{sheet.forPid === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="onFor">{{item.name}}</view>
-    </view>
-    <view class="row2">
-      <view class="btn ghost" bindtap="onSheetClose" hover-class="pressed">取消</view>
-      <view class="btn red" bindtap="onBuySave" hover-class="pressed">记上</view>
-    </view>
+<!-- ========== 弹出面板 ========== -->
+<view wx:if="{{sheet}}" class="mask" bindtap="closeSheet">
+  <view class="sheet tabbed" catchtap="noop">
+
+    <!-- 开始出摊 -->
+    <block wx:if="{{sheet.kind === 'start'}}">
+      <view class="sheet-h">开始出摊</view>
+      <view class="field"><view class="label">出摊时间</view>
+        <picker mode="time" value="{{sheet.time}}" data-k="sheet.time" bindchange="onSheetTime"><view class="pick">{{sheet.time}}</view></picker></view>
+      <template is="places" data="{{...sheet}}" />
+      <view wx:for="{{sheet.eggs}}" wx:key="id" class="field"><view class="label">{{item.name}}带了几{{item.unit}}</view>
+        <input class="input" type="number" value="{{item.val}}" data-k="sheet.eggs[{{index}}].val" bindinput="onSheetInput" placeholder="可以先不填" /></view>
+      <view class="btn red big wide" bindtap="onStartGo" hover-class="pressed"><image class="ic24" src="/images/ui/go-w.png" />开始出摊</view>
+      <view class="btn ghost big wide" bindtap="closeSheet">取消</view>
+    </block>
+
+    <!-- 收摊小结 / 某一趟 -->
+    <block wx:elif="{{sheet.kind === 'summary'}}">
+      <view class="sheet-h">{{sheet.title}}</view>
+      <view class="trip-sum">
+        <view class="ts-line"><image class="ic18" src="/images/ui/clock.png" />{{sheet.start}} 出摊 · 收摊
+          <picker mode="time" value="{{sheet.end}}" data-k="sheet.end" bindchange="onSheetTime"><view class="pick inline">{{sheet.end}}</view></picker></view>
+        <view class="ts-line"><image class="ic18" src="/images/ui/pin.png" />{{sheet.place}} · 摆了 {{sheet.dur}}</view>
+      </view>
+      <view class="kv">
+        <view><text class="kv-k">这趟收回来</text><text class="kv-v">{{sheet.revenue}}</text></view>
+        <view wx:if="{{sheet.unknown}}"><text class="kv-k">大约赚<text class="tip" data-tip="还没算出单份成本，先不估。记几天买东西的账，算出单份成本后，这里就能估。" catchtap="onTip">!</text></text><text class="kv-v muted small">还估不出</text></view>
+        <view wx:else><text class="kv-k">大约赚<text class="tip" data-tip="买东西是按天记的，分不清是哪一趟用的，所以这里按单份成本估：收回来的钱 − 卖出份数 × 单份成本。直接登记的营业额，按主打商品的成本比例估。" catchtap="onTip">!</text></text><text class="kv-v {{sheet.loss ? 'down' : 'up'}}">{{sheet.profit}}</text></view>
+      </view>
+      <view class="ts-items {{sheet.items ? '' : 'muted'}}">{{sheet.items ? '卖了 ' + sheet.items : '这一趟还没记卖货'}}</view>
+      <view wx:for="{{sheet.eggs}}" wx:key="id" class="stock-row">
+        <view class="b">{{item.name}}</view>
+        <view class="row2 tight">
+          <view><view class="label">带了几{{item.unit}}</view><input class="input" type="number" value="{{item.b}}" data-k="sheet.eggs[{{index}}].b" bindinput="onSheetInput" /></view>
+          <view><view class="label">剩下几{{item.unit}}</view><input class="input" type="number" value="{{item.l}}" data-k="sheet.eggs[{{index}}].l" bindinput="onSheetInput" /></view>
+        </view>
+      </view>
+      <view class="btn red big wide" bindtap="onSummaryOk" hover-class="pressed">好了</view>
+      <view wx:if="{{sheet.fresh}}" class="link-btn" bindtap="onSummaryUndo">点错了，还没收摊</view>
+      <view wx:else class="btn ghost big wide" bindtap="closeSheet">取消</view>
+    </block>
+
+    <!-- 上一趟忘了收摊 -->
+    <block wx:elif="{{sheet.kind === 'stale'}}">
+      <view class="sheet-h">上一趟忘了收摊</view>
+      <view class="hint">{{sheet.info}}</view>
+      <view class="field"><view class="label">收摊时间</view>
+        <picker mode="time" value="{{sheet.end}}" data-k="sheet.end" bindchange="onSheetTime"><view class="pick">{{sheet.end}}</view></picker></view>
+      <view class="hint small">{{sheet.note}}</view>
+      <view class="btn red big wide" bindtap="onStaleOk" hover-class="pressed">就是这个时间</view>
+      <view class="btn ghost big wide" bindtap="closeSheet">等会儿再说</view>
+    </block>
+
+    <block wx:elif="{{sheet.kind === 'trip'}}"><template is="tripSheet" data="{{...sheet}}" /></block>
+    <block wx:elif="{{sheet.kind === 'rest'}}"><template is="restSheet" data="{{...sheet}}" /></block>
+
+    <!-- 设置单价 -->
+    <block wx:elif="{{sheet.kind === 'price'}}">
+      <view class="sheet-h">设置单价<text class="tip" data-tip="改了以后，新记的账按新价格算；以前记的账不变。" catchtap="onTip">!</text></view>
+      <block wx:for="{{sheet.groups}}" wx:for-item="g" wx:for-index="gi" wx:key="id">
+        <view wx:if="{{g.multi}}" class="sub">{{g.name}}</view>
+        <view wx:for="{{g.skus}}" wx:for-item="s" wx:for-index="si" wx:key="id" class="price-row">
+          <text class="pr-n">{{s.name}}</text>
+          <view class="money"><text class="yen-s">¥</text><input class="money-in" type="digit" value="{{s.val}}" data-k="sheet.groups[{{gi}}].skus[{{si}}].val" bindinput="onSheetInput" /></view>
+          <text class="muted per">/{{s.unit}}</text>
+        </view>
+      </block>
+      <view class="row2">
+        <view class="btn ghost big" bindtap="closeSheet">取消</view>
+        <view class="btn red big" bindtap="onPriceSave" hover-class="pressed">保存</view>
+      </view>
+      <view class="link-btn" bindtap="onGoShop">加规格、改名字，去「店铺」</view>
+    </block>
+
+    <!-- 一次记好几份 -->
+    <block wx:elif="{{sheet.kind === 'batch'}}">
+      <view class="sheet-h">一次记好几份</view>
+      <view class="wheel-head"><text>数量</text><text>商品</text><text>规格</text></view>
+      <picker-view class="wheels" indicator-class="wheel-sel" value="{{sheet.value}}" bindchange="onBatchWheel">
+        <picker-view-column><view wx:for="{{sheet.qtys}}" wx:key="*this" class="wheel-it">{{item}}</view></picker-view-column>
+        <picker-view-column><view wx:for="{{sheet.prods}}" wx:key="*this" class="wheel-it">{{item}}</view></picker-view-column>
+        <picker-view-column><view wx:for="{{sheet.skus}}" wx:key="*this" class="wheel-it">{{item}}</view></picker-view-column>
+      </picker-view>
+      <view class="field"><view class="label">或者直接输入数量</view><input class="input" type="number" value="{{sheet.typed}}" bindinput="onBatchTyped" placeholder="例如 12" /></view>
+      <template is="when" data="{{chips: whenChips, when: sheet.when}}" />
+      <view class="btn red big wide" bindtap="onBatchOk" hover-class="pressed">{{sheet.btn}}</view>
+      <view class="btn ghost big wide" bindtap="closeSheet">取消</view>
+    </block>
+
+    <!-- 直接登记营业额 -->
+    <block wx:elif="{{sheet.kind === 'extra'}}">
+      <view class="sheet-h">直接登记营业额</view>
+      <view class="hint">忘了点、或者卖了别的，直接填金额，会加进今天的营业额。</view>
+      <view class="field"><view class="label">金额（元）</view>
+        <input class="input big" type="digit" value="{{sheet.amount}}" data-k="sheet.amount" bindinput="onSheetInput" placeholder="例如 85.5" focus /></view>
+      <view class="chips">
+        <view class="chip" data-add="10" bindtap="onAddAmt">+10</view><view class="chip" data-add="20" bindtap="onAddAmt">+20</view>
+        <view class="chip" data-add="50" bindtap="onAddAmt">+50</view><view class="chip" data-add="100" bindtap="onAddAmt">+100</view>
+        <view class="chip" data-add="200" bindtap="onAddAmt">+200</view><view class="chip" data-add="0" bindtap="onAddAmt">清空</view>
+      </view>
+      <template is="when" data="{{chips: whenChips, when: sheet.when}}" />
+      <view class="row2">
+        <view class="btn ghost big" bindtap="closeSheet">取消</view>
+        <view class="btn red big" bindtap="onExtraOk" hover-class="pressed">记上</view>
+      </view>
+    </block>
+
+    <!-- 这一笔算哪个时段 -->
+    <block wx:elif="{{sheet.kind === 'period'}}">
+      <view class="sheet-h">这一笔算哪个时段？</view>
+      <view class="per-pick">
+        <view wx:for="{{sheet.pers}}" wx:key="id" class="pp {{sheet.cur === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="onPeriodPick" hover-class="pressed">
+          <image class="ic28" src="{{item.icon}}" /><text>{{item.name}}</text>
+        </view>
+      </view>
+      <view class="btn ghost big wide" bindtap="closeSheet">取消</view>
+    </block>
+
+    <!-- 今天的目标 -->
+    <block wx:elif="{{sheet.kind === 'goal'}}">
+      <view class="sheet-h">今天的目标</view>
+      <view class="seg">
+        <view class="{{sheet.type !== 'bowls' ? 'on' : ''}}" data-id="profit" bindtap="onGoalType">赚多少钱</view>
+        <view class="{{sheet.type === 'bowls' ? 'on' : ''}}" data-id="bowls" bindtap="onGoalType">卖多少{{sheet.unit}}</view>
+      </view>
+      <block wx:if="{{sheet.type === 'bowls'}}">
+        <view class="field"><view class="label">目标{{sheet.unit}}数（{{sheet.prod}}，各规格合计）</view>
+          <input class="input big" type="number" value="{{sheet.bowls}}" data-k="sheet.bowls" bindinput="onSheetInput" /></view>
+        <view class="chips"><view wx:for="{{[30, 50, 80, 100, 150]}}" wx:key="*this" class="chip" data-v="{{item}}" bindtap="onGoalQuick">{{item}} {{sheet.unit}}</view></view>
+      </block>
+      <block wx:else>
+        <view class="field"><view class="label">目标利润（元）</view>
+          <input class="input big" type="digit" value="{{sheet.profit}}" data-k="sheet.profit" bindinput="onSheetInput" /></view>
+        <view class="chips"><view wx:for="{{[100, 200, 300, 500, 800]}}" wx:key="*this" class="chip" data-v="{{item}}" bindtap="onGoalQuick">¥{{item}}</view></view>
+      </block>
+      <view class="toggle {{sheet.everyday ? 'on' : ''}}" bindtap="onGoalEveryday"><view class="box">{{sheet.everyday ? '✓' : ''}}</view>以后每天都用这个目标</view>
+      <view class="row2">
+        <view class="btn ghost big" bindtap="closeSheet">取消</view>
+        <view class="btn red big" bindtap="onGoalOk" hover-class="pressed">确定</view>
+      </view>
+      <view wx:if="{{sheet.canReset}}" class="link-btn" bindtap="onGoalReset">清除今天的目标，用回每日目标</view>
+    </block>
+
+    <!-- 记买东西 -->
+    <block wx:elif="{{sheet.kind === 'buy'}}">
+      <view class="sheet-h">记一笔：{{sheet.name}}<text wx:if="{{sheet.gas}}" class="tip" data-tip="燃气一罐能用好几天，在买的那天记一次就行，选「通用」，账本会自动分摊到每份的成本里。" catchtap="onTip">!</text></view>
+      <view class="field">
+        <view class="label">{{sheet.other ? '买了什么' : '备注（可不填）'}}</view>
+        <input class="input" value="{{sheet.note}}" data-k="sheet.note" bindinput="onSheetInput" maxlength="40" placeholder="{{sheet.other ? '例如 一次性筷子' : '例如 猪后腿 5 斤'}}" focus="{{sheet.other}}" />
+      </view>
+      <view wx:if="{{sheet.recent.length}}" class="chips"><view wx:for="{{sheet.recent}}" wx:key="*this" class="chip" data-v="{{item}}" bindtap="onRecentNote">{{item}}</view></view>
+      <view class="field">
+        <view class="label">金额（元）</view>
+        <input class="input big" type="digit" value="{{sheet.amount}}" data-k="sheet.amount" bindinput="onSheetInput" placeholder="例如 85.5" focus="{{!sheet.other}}" />
+      </view>
+      <view class="chips">
+        <view class="chip" data-add="10" bindtap="onAddAmt">+10</view><view class="chip" data-add="20" bindtap="onAddAmt">+20</view>
+        <view class="chip" data-add="50" bindtap="onAddAmt">+50</view><view class="chip" data-add="100" bindtap="onAddAmt">+100</view>
+        <view class="chip" data-add="200" bindtap="onAddAmt">+200</view><view class="chip" data-add="0" bindtap="onAddAmt">清空</view>
+      </view>
+      <view class="label">给哪个商品买的<text class="tip" data-tip="选了商品，这笔钱只算进它的成本；「通用」按营业额比例分给所有商品；「一次性成本」是摊车、广告这类，不算进当天利润和单份成本，只算进账本总账和回本进度。" catchtap="onTip">!</text></view>
+      <view class="chips">
+        <view wx:for="{{sheet.fors}}" wx:key="id" class="chip {{sheet.forPid === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="onFor">{{item.name}}</view>
+      </view>
+      <view class="row2">
+        <view class="btn ghost big" bindtap="closeSheet" hover-class="pressed">取消</view>
+        <view class="btn red big" bindtap="onBuySave" hover-class="pressed">记上</view>
+      </view>
+    </block>
   </view>
 </view>
 
-<!-- 底部小提示 -->
-<view wx:if="{{toast}}" class="toast"><text class="toast-t">{{toast.text}}</text><view wx:if="{{toast.act}}" class="toast-act" bindtap="onToastAct">{{toast.act}}</view></view>
+<template is="toast" data="{{toast: toast, tabbed: true}}" />

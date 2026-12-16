@@ -1,0 +1,181 @@
+<import src="../../tpl/common.wxml" />
+<view class="page">
+  <view class="seg">
+    <view wx:for="{{ranges}}" wx:key="id" class="{{days === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="onRange">{{item.name}}</view>
+  </view>
+
+  <view wx:if="{{empty}}" class="card empty-card">
+    <image class="mascot-s" src="/images/mascot.png" />
+    <view>这段时间还没出过摊。在「今日」点「开始出摊」、卖几碗，这里就会帮你看怎么摆更赚钱。</view>
+  </view>
+
+  <block wx:if="{{cards}}">
+    <!-- 最值得看的 -->
+    <view class="card">
+      <view class="bd-t"><image class="ic20" src="/images/ui/target.png" /><text class="bd-name" data-k="find" bindtap="onFold">最值得看的</text>
+        <text class="tip" data-tip="自动从下面的对比里挑：两边都至少出过 3 趟（星期几至少 2 天）、差距不小于 10% 的，按差距从大到小，最多 3 条。" catchtap="onTip">!</text>
+        <view class="bd-fold {{fold.find ? 'shut' : ''}}" data-k="find" bindtap="onFold"><image class="ic20" src="/images/ui/down.png" /></view></view>
+      <block wx:if="{{!fold.find}}">
+        <view wx:if="{{!cards.find.length}}" class="bd-empty">数据还不够下结论。多出几趟摊，这里会自动挑出最值得看的发现。</view>
+        <view wx:for="{{cards.find}}" wx:key="*this" class="find-li"><image class="ic18" src="/images/ui/flag.png" /><text>{{item}}</text></view>
+      </block>
+    </view>
+
+    <!-- 经营概况 -->
+    <view class="card">
+      <view class="bd-t"><image class="ic20" src="/images/ui/chart.png" /><text class="bd-name" data-k="ov" bindtap="onFold">经营概况</text>
+        <text class="tip" data-tip="{{cards.ov.tip}}" catchtap="onTip">!</text>
+        <view class="bd-fold {{fold.ov ? 'shut' : ''}}" data-k="ov" bindtap="onFold"><image class="ic20" src="/images/ui/down.png" /></view></view>
+      <view wx:if="{{!fold.ov}}" class="kv">
+        <view wx:for="{{cards.ov.rows}}" wx:key="k" class="ov-row">
+          <text class="kv-k">{{item.k}}</text>
+          <view class="ov-r"><text class="kv-v">{{item.v}}</text><text wx:if="{{item.s}}" class="ov-s {{item.s.c}}">{{item.s.t}}</text></view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 早市、午市、晚市 -->
+    <view wx:if="{{cards.per}}" class="card">
+      <view class="bd-t"><image class="ic20" src="/images/ui/clock-i.png" /><text class="bd-name" data-k="per" bindtap="onFold">早市、午市、晚市</text>
+        <text class="tip" data-tip="每天的每个时段算一场。每场摆的时间长短不一样，所以主要看「每小时赚」。赚多少 = 营业额 − 卖出份数 × 单份成本（买东西按天记，分不清哪场用的）。每小时的数只算点过「开始出摊 / 收摊」的；以前没记时间的场次显示「—」不算进去。一个时段少于 3 场先不比。" catchtap="onTip">!</text>
+        <view class="bd-fold {{fold.per ? 'shut' : ''}}" data-k="per" bindtap="onFold"><image class="ic20" src="/images/ui/down.png" /></view></view>
+      <view wx:if="{{!fold.per}}" class="cmp">
+        <view wx:for="{{cards.per}}" wx:key="key" class="cmp-col">
+          <view class="cmp-h"><image class="ic18" src="{{item.icon}}" />{{item.name}}<text wx:if="{{item.best}}" class="best">最赚</text></view>
+          <view wx:if="{{item.none}}" class="muted small">没出过</view>
+          <block wx:elif="{{item.need}}"><view class="cmp-kv"><text>出摊</text><text class="b">{{item.n}} 场</text></view><view class="need">再出摊 {{item.need}} 次就能看</view></block>
+          <view wx:for="{{item.rows}}" wx:for-item="r" wx:key="k" class="cmp-kv"><text>{{r.k}}</text><text class="b {{r.hi ? 'up' : ''}}">{{r.v}}</text></view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 一天里几点最忙 -->
+    <view wx:if="{{cards.peak}}" class="card">
+      <view class="bd-t"><image class="ic20" src="/images/ui/clock-i.png" /><text class="bd-name" data-k="peak" bindtap="onFold">一天里几点最忙</text>
+        <text class="tip" data-tip="按钟点算平均每天卖几{{cards.mu}}：只算那个钟点在摆摊的日子。只看出摊时按「+1」实时记的，补记的没有准确时间，不算。" catchtap="onTip">!</text>
+        <text wx:if="{{cards.peak.days}}" class="small muted">{{cards.peak.days}} 天</text>
+        <view class="bd-fold {{fold.peak ? 'shut' : ''}}" data-k="peak" bindtap="onFold"><image class="ic20" src="/images/ui/down.png" /></view></view>
+      <block wx:if="{{!fold.peak}}">
+        <view wx:if="{{cards.peak.need}}" class="bd-empty">再出摊 {{cards.peak.need}} 次就能看（点「开始出摊」以后的才算）</view>
+        <block wx:else>
+          <view class="pk">
+            <view wx:for="{{cards.peak.bars}}" wx:key="h" class="pk-c {{item.cls}}">
+              <text class="pk-v">{{item.v}}</text>
+              <view class="pk-track"><view class="pk-bar" style="height:{{item.pct}}%"></view></view>
+              <text class="pk-h">{{item.h}}</text>
+            </view>
+          </view>
+          <view class="bd-note"><view wx:if="{{cards.peak.busy}}">{{cards.peak.busy}}</view><view wx:if="{{cards.peak.quiet}}" class="muted">{{cards.peak.quiet}}</view></view>
+        </block>
+      </block>
+    </view>
+
+    <!-- 星期几 -->
+    <view wx:if="{{cards.week}}" class="card">
+      <view class="bd-t"><image class="ic20" src="/images/ui/cal-i.png" /><text class="bd-name" data-k="week" bindtap="onFold">星期几卖得好</text>
+        <text class="tip" data-tip="每个出摊日平均卖几{{cards.mu}}、赚多少（经营利润）。同一个星期几少于 2 天先不比。" catchtap="onTip">!</text>
+        <view class="bd-fold {{fold.week ? 'shut' : ''}}" data-k="week" bindtap="onFold"><image class="ic20" src="/images/ui/down.png" /></view></view>
+      <block wx:if="{{!fold.week}}">
+        <view wx:for="{{cards.week}}" wx:key="name" class="wk-row">
+          <text class="wk-n">{{item.name}}</text>
+          <text wx:if="{{!item.n}}" class="muted small">没出过</text>
+          <text wx:elif="{{!item.ok}}" class="need">{{item.n}} 天，再出 1 天就能看</text>
+          <block wx:else><view class="wk-bar"><view class="wk-fill" style="width:{{item.w}}%"></view></view><text class="b wk-v">{{item.v}}</text><text class="wk-p">{{item.p}}</text></block>
+        </view>
+      </block>
+    </view>
+
+    <!-- 在哪儿摆更好 -->
+    <view class="card">
+      <view class="bd-t"><image class="ic20" src="/images/ui/pin-i.png" /><text class="bd-name" data-k="place" bindtap="onFold">在哪儿摆更好</text>
+        <text class="tip" data-tip="按出摊时选的地点分开算。每趟摆的时间不一样，主要看「每小时赚」（营业额 − 卖出份数 × 单份成本）。一个地点少于 3 趟先不比。" catchtap="onTip">!</text>
+        <view class="bd-fold {{fold.place ? 'shut' : ''}}" data-k="place" bindtap="onFold"><image class="ic20" src="/images/ui/down.png" /></view></view>
+      <block wx:if="{{!fold.place}}">
+        <view wx:if="{{!cards.place.length}}" class="bd-empty">开始出摊时选个地点，这里就能比在哪儿摆更好卖。</view>
+        <view wx:for="{{cards.place}}" wx:key="name" class="pl-stat">
+          <view class="pls-h"><image class="ic16" src="/images/ui/pin.png" /><text class="b">{{item.name}}</text><text class="muted small">{{item.sub}}</text></view>
+          <view wx:if="{{item.ok}}" class="pls-v"><text>平均每趟 <text class="b">{{item.bowls}}</text></text><text>每小时赚 <text class="b up">{{item.hr}}</text></text></view>
+          <view wx:else class="need">再出摊 {{item.need}} 次就能看</view>
+        </view>
+      </block>
+    </view>
+
+    <!-- 卖什么 -->
+    <view wx:if="{{cards.items}}" class="card">
+      <view class="bd-t"><image class="ic20" src="/images/ui/soup.png" /><text class="bd-name" data-k="items" bindtap="onFold">卖什么</text>
+        <text class="tip" data-tip="碗型按卖出的碗数算占比。搭配商品 = 卖出总数 ÷ 出摊趟数（以前没点开始出摊的日子，按那天出了几场算）。" catchtap="onTip">!</text>
+        <text class="small muted">{{cards.items.trips}} 趟</text>
+        <view class="bd-fold {{fold.items ? 'shut' : ''}}" data-k="items" bindtap="onFold"><image class="ic20" src="/images/ui/down.png" /></view></view>
+      <block wx:if="{{!fold.items}}">
+        <view wx:if="{{cards.items.main}}" class="sub">{{cards.items.main}}</view>
+        <view wx:for="{{cards.items.sizes}}" wx:key="name" class="wk-row"><text class="sz-n">{{item.name}}</text><view class="wk-bar"><view class="wk-fill" style="width:{{item.w}}%"></view></view><text class="b wk-v">{{item.p}}</text></view>
+        <view wx:if="{{cards.items.others.length}}" class="sub">搭配卖的（平均每趟）</view>
+        <view wx:for="{{cards.items.others}}" wx:key="name" class="wk-row"><text class="sz-n">{{item.name}}</text><text class="b">{{item.v}}</text><text class="muted small wk-p">{{item.total}}</text></view>
+      </block>
+    </view>
+
+    <!-- 没出摊的日子 -->
+    <view wx:if="{{cards.rest}}" class="card">
+      <view class="bd-t"><image class="ic20" src="/images/ui/umbrella-i.png" /><text class="bd-name" data-k="rest" bindtap="onFold">没出摊的日子</text>
+        <text class="tip" data-tip="在「今日」点「今天不出摊」或在账本日历上标的。估计少赚 = 没出摊天数 × 这段时间平均每个出摊日赚的钱。" catchtap="onTip">!</text>
+        <view class="bd-fold {{fold.rest ? 'shut' : ''}}" data-k="rest" bindtap="onFold"><image class="ic20" src="/images/ui/down.png" /></view></view>
+      <block wx:if="{{!fold.rest}}">
+        <view class="rs-top">没出摊 <text class="b">{{cards.rest.days}}</text> 天<block wx:if="{{cards.rest.lost}}">，估计少赚 <text class="b down">{{cards.rest.lost}}</text></block></view>
+        <view class="chips"><view wx:for="{{cards.rest.chips}}" wx:key="k" class="chip rs-chip"><image class="ic16" src="{{item.icon}}" />{{item.text}}</view></view>
+      </block>
+    </view>
+  </block>
+
+  <!-- 算一算 -->
+  <view class="bd-sec" data-k="calc" bindtap="onFold" hover-class="pressed">
+    <image class="ic20" src="/images/ui/calc.png" /><text class="b">算一算</text><text class="muted small sec-sub">成本、卖多少赚多少、回本</text>
+    <image class="ic20 bd-arrow {{fold.calc ? 'shut' : ''}}" src="/images/ui/down.png" />
+  </view>
+  <block wx:if="{{calc}}">
+    <view wx:if="{{calc.none}}" class="card empty">还没有“现卖现记”的商品，先去「店铺」添加。</view>
+    <block wx:else>
+      <view class="card">
+        <view class="card-title"><image class="ic20" src="/images/ui/calc.png" />卖多少能赚多少<text class="tip" data-tip="出摊前的估算：每份赚 = 售价 − 单份成本（下面“单份成本”里账本实测的）。首页用的是今天真实花的钱：材料已经买回来了，多卖一份就收回整份的售价，所以首页的“还差几碗”通常比这里少。" catchtap="onTip">!</text></view>
+        <view class="chips"><view wx:for="{{calc.skus}}" wx:key="id" class="chip {{calc.skuId === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="onCSku">{{item.name}}</view></view>
+        <view class="calc-n">卖<input class="cn-in" type="number" value="{{calc.n}}" bindinput="onCN" /><text>{{calc.unit}}</text></view>
+        <slider min="0" max="150" value="{{calc.slider}}" activeColor="#c8302a" block-size="24" bindchanging="onCSlide" bindchange="onCSlide" />
+        <view class="big-result {{calc.neg ? 'neg' : ''}}">{{calc.profit}}</view>
+        <view class="center muted small">{{calc.margin}}<text class="tip" data-tip="{{calc.marginTip}}" catchtap="onTip">!</text></view>
+      </view>
+      <view class="card">
+        <view class="card-title"><image class="ic20" src="/images/ui/cart.png" />进货的钱，卖几份收回来</view>
+        <view class="money"><text class="yen-s">¥</text><input class="money-in" type="digit" value="{{calc.spend}}" placeholder="进货花了多少" bindinput="onCSpend" /></view>
+        <block wx:if="{{calc.back}}">
+          <view class="big-result">{{calc.back.n}}</view>
+          <view class="center muted small">{{calc.back.sub}}<text class="tip" data-tip="{{calc.back.tip}}" catchtap="onTip">!</text></view>
+        </block>
+      </view>
+      <view wx:if="{{calc.pay}}" class="card">
+        <view class="card-title"><image class="ic20" src="/images/ui/store.png" />设备钱还要卖几份赚回来</view>
+        <view wx:if="{{calc.pay.done}}" class="cheer">设备的钱已经全部赚回来了！</view>
+        <view wx:elif="{{calc.pay.bad}}" class="muted">每份不赚钱，算不出来。</view>
+        <block wx:else>
+          <view class="big-result">{{calc.pay.n}}</view>
+          <view class="center muted small">{{calc.pay.sub}}<text class="tip" data-tip="{{calc.pay.tip}}" catchtap="onTip">!</text></view>
+        </block>
+      </view>
+      <view class="card">
+        <view class="card-title"><image class="ic20" src="/images/ui/chart.png" />单份成本<text wx:if="{{calc.m.thin}}" class="warn-tag">仅预估</text><text class="tip" data-tip="{{calc.m.tip}}" catchtap="onTip">!</text></view>
+        <view class="seg sm">
+          <view wx:for="{{calc.m.wins}}" wx:key="id" class="{{calc.m.win === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="onCWin">{{item.name}}</view>
+        </view>
+        <view wx:if="{{!calc.m.days}}" class="empty">这段时间还没有营业记录，记几天账就自动算出来。</view>
+        <block wx:else>
+          <view class="mstats"><view wx:for="{{calc.m.stats}}" wx:key="k"><text class="b">{{item.v}}</text><text class="muted small">{{item.k}}</text></view></view>
+          <view class="mtable">
+            <view class="mt-r mt-h"><text>规格</text><text>售价</text><text>单份成本</text><text>每份赚</text></view>
+            <view wx:for="{{calc.m.rows}}" wx:key="id" class="mt-r"><text>{{item.name}}</text><text>{{item.price}}</text>
+              <text class="b">{{item.cost}}<text wx:if="{{item.old}}" class="tip" data-tip="最近这段时间没卖过，用的是全部记录算出来的成本。" catchtap="onTip">!</text></text><text>{{item.earn}}</text></view>
+          </view>
+        </block>
+      </view>
+    </block>
+  </block>
+  <view class="tab-space"></view>
+</view>
+<template is="toast" data="{{toast: toast, tabbed: true}}" />
