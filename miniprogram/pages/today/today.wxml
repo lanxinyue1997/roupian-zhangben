@@ -39,7 +39,7 @@
     <view class="sell-head"><text>卖一份，点一下</text><view class="gear" bindtap="onPrices" hover-class="pressed"><image class="ic22" src="/images/ui/gear.png" /></view></view>
     <view wx:if="{{noProducts}}" class="add-prod" bindtap="onAddProd" hover-class="pressed">
       <view class="ap-plus">＋</view>
-      <view><view class="ap-t">点击添加销售商品</view><view class="ap-s">填好名字和价格，这里就会出现“+1”按钮</view></view>
+      <view><view class="ap-t">点击添加销售商品</view><view class="ap-s">填好名字和价格，就能点 +1 记账</view></view>
     </view>
     <view wx:for="{{groups}}" wx:for-item="g" wx:key="id" class="prod-row">
       <view class="prod-name">{{g.name}}</view>
@@ -76,7 +76,7 @@
   <!-- 今天卖的 -->
   <view class="card">
     <view class="list-head"><text class="b">今天卖的</text><text class="muted">共 {{salesCount}} 笔</text></view>
-    <view wx:if="{{!salesCount}}" class="empty">还没开张，点上面的红按钮记第一笔。</view>
+    <view wx:if="{{!salesCount}}" class="empty">{{noProducts ? '还没开张。先在上面添加要卖的东西。' : '还没开张，点上面的 +1 记第一笔。'}}</view>
     <view wx:for="{{sales}}" wx:key="id" class="list-item">
       <view class="li-main">
         <view class="li-t">{{item.title}}</view>
