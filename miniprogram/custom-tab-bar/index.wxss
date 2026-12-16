@@ -4,6 +4,8 @@
 .tab-ic { width: 52rpx; height: 52rpx; }
 .tab-t { font-size: 22rpx; line-height: 1.2; }
 .tab.on .tab-t { font-weight: 700; }
-.add-c { width: 76rpx; height: 76rpx; border-radius: 50%; background: #c8302a; display: flex; align-items: center; justify-content: center; box-shadow: 0 6rpx 16rpx rgba(200, 48, 42, .35); margin-top: -24rpx; }
-.add-ic { width: 44rpx; height: 44rpx; }
+.tab.add { justify-content: flex-end; padding-bottom: 16rpx; box-sizing: border-box; position: relative; }
+.add-c { position: absolute; top: -40rpx; left: 50%; transform: translateX(-50%); width: 108rpx; height: 108rpx; border-radius: 50%; background: #c8302a; display: flex; align-items: center; justify-content: center; box-shadow: 0 8rpx 24rpx rgba(200, 48, 42, .35), 0 0 0 10rpx #fff; }
+.tab.add:active .add-c { transform: translateX(-50%) scale(.94); }
+.add-ic { width: 60rpx; height: 60rpx; }
 .tab.add .tab-t { color: #c8302a; font-weight: 700; }

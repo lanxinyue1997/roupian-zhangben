@@ -4,5 +4,6 @@ module.exports = {
   toast: null,       // { text, ms, act: { label, fn } }：下一个打开（onShow）的页面弹出来
   newCat: null,      // { book, id }：刚加的分类，回到「+」时直接选上它
   ledgerBook: 'biz', // 账本页正在看哪个账本（点「+」时决定默认记到哪个账本）
-  lastBook: 'life'   // 「+」上次记到哪个账本
+  lastBook: 'life',  // 「+」上次记到哪个账本
+  addProd: false     // 首页点了“添加销售商品”：到店铺页直接新建一个商品
 };

@@ -124,8 +124,8 @@ page {
 .rest-it { display: flex; flex-direction: column; align-items: center; gap: 8rpx; padding: 24rpx 8rpx; border-radius: 28rpx; background: var(--chip); border: 2rpx solid var(--line); font-size: 28rpx; }
 
 /* 弹出面板 + 底部小提示：在有底部导航的页面要让开导航 */
-.tab-space { height: calc(150rpx + env(safe-area-inset-bottom)); }
-.toast.tabbed { bottom: calc(136rpx + env(safe-area-inset-bottom)); }
+.tab-space { height: calc(170rpx + env(safe-area-inset-bottom)); }
+.toast.tabbed { bottom: calc(160rpx + env(safe-area-inset-bottom)); }
 
 /* 柱状图 */
 .bars { position: relative; height: 280rpx; display: flex; margin-top: 8rpx; }

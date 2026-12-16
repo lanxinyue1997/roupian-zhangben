@@ -319,6 +319,8 @@ Component({
     onJustRedo: function () { if (this.justId) { S.restore(this.justId); this.refresh(); } },
 
     // ----- 齿轮：快速改单价 -----
+    // 货架是空的：去店铺页，直接新建一个商品
+    onAddProd: function () { require('../../lib/bus.js').addProd = true; wx.switchTab({ url: '/pages/shop/shop' }); },
     onPrices: function () {
       this.openSheet({
         kind: 'price',

@@ -5,15 +5,15 @@
   <!-- 货架 -->
   <view class="card">
     <view class="card-title"><image class="ic20" src="/images/ui/tag.png" />货架<text class="tip" data-tip="卖什么、什么规格、多少钱。单份成本不用填，记几天买东西的账，系统会自动算出来。" catchtap="onTip">!</text></view>
-    <view wx:for="{{prods}}" wx:for-item="p" wx:key="id" class="prod-item {{open === p.id ? 'open' : ''}}">
+    <view wx:for="{{prods}}" wx:for-item="p" wx:key="id" id="p-{{p.id}}" class="prod-item {{open === p.id ? 'open' : ''}}">
       <view class="prod-sum" data-id="{{p.id}}" bindtap="onToggle" hover-class="pressed">
         <view class="ci"><image class="ci-img" src="{{p.icon}}" /></view>
-        <view class="ps-main"><view class="b">{{p.name}}</view><view class="muted small ps-s">{{p.sum}}</view></view>
+        <view class="ps-main"><view class="b">{{p.title}}</view><view class="muted small ps-s">{{p.sum}}</view></view>
         <image class="ic20 arrow" src="/images/ui/down.png" />
       </view>
       <view wx:if="{{open === p.id}}" class="prod-edit">
         <view class="pe-row">
-          <view class="field pe-name"><view class="label">名称</view><input class="input" value="{{p.name}}" data-p="{{p.pi}}" bindinput="onPName" bindblur="onBlur" /></view>
+          <view class="field pe-name"><view class="label">名称</view><input class="input" value="{{p.name}}" placeholder="比如 肉片汤" focus="{{focus}}" data-p="{{p.pi}}" bindinput="onPName" bindblur="onBlur" /></view>
           <view class="field pe-unit"><view class="label">单位</view><input class="input" value="{{p.unitRaw}}" placeholder="碗/笼/个" data-p="{{p.pi}}" bindinput="onPUnit" bindblur="onBlur" /></view>
         </view>
         <view class="seg">
@@ -38,6 +38,7 @@
         </view>
       </view>
     </view>
+    <view wx:if="{{!prods.length}}" class="empty">货架还是空的。点下面「添加商品」，填上名字和价格，首页就能点 +1 了。</view>
     <view class="btn ghost wide" bindtap="onPAdd" hover-class="pressed"><image class="ic20" src="/images/ui/plus.png" />添加商品</view>
   </view>
 

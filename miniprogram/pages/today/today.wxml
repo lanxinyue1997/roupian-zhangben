@@ -37,7 +37,10 @@
   <!-- 卖一份，点一下 -->
   <view class="card sell-card">
     <view class="sell-head"><text>卖一份，点一下</text><view class="gear" bindtap="onPrices" hover-class="pressed"><image class="ic22" src="/images/ui/gear.png" /></view></view>
-    <view wx:if="{{noProducts}}" class="empty">还没有“现卖现记”的商品，去「店铺」添加。</view>
+    <view wx:if="{{noProducts}}" class="add-prod" bindtap="onAddProd" hover-class="pressed">
+      <view class="ap-plus">＋</view>
+      <view><view class="ap-t">点击添加销售商品</view><view class="ap-s">填好名字和价格，这里就会出现“+1”按钮</view></view>
+    </view>
     <view wx:for="{{groups}}" wx:for-item="g" wx:key="id" class="prod-row">
       <view class="prod-name">{{g.name}}</view>
       <view class="sku-grid">
@@ -64,8 +67,8 @@
       <view wx:if="{{!just.gone}}" class="just-btn" bindtap="onJustUndo" hover-class="pressed"><image class="ic18" src="/images/ui/undo.png" />撤销</view>
       <view wx:else class="just-btn back" bindtap="onJustRedo" hover-class="pressed">找回来</view>
     </view>
-    <view class="row2 sell-more">
-      <view class="btn ghost" bindtap="onBatch" hover-class="pressed"><image class="ic20" src="/images/ui/stack-m.png" />一次记好几份</view>
+    <view class="row2 sell-more {{noProducts ? 'one' : ''}}">
+      <view wx:if="{{!noProducts}}" class="btn ghost" bindtap="onBatch" hover-class="pressed"><image class="ic20" src="/images/ui/stack-m.png" />一次记好几份</view>
       <view class="btn ghost" bindtap="onExtra" hover-class="pressed"><image class="ic20" src="/images/ui/pen.png" />直接登记营业额</view>
     </view>
   </view>

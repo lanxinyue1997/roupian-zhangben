@@ -138,3 +138,10 @@
 .per-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16rpx; margin-bottom: 8rpx; }
 .pp { display: flex; flex-direction: column; align-items: center; gap: 8rpx; padding: 28rpx 0; border-radius: 28rpx; background: var(--chip); border: 2rpx solid var(--line); font-size: 30rpx; }
 .pp.on { background: var(--red-soft); border-color: var(--red); color: var(--red-deep); font-weight: 700; }
+
+/* 货架是空的：大大的“添加销售商品” */
+.add-prod { display: flex; align-items: center; gap: 24rpx; padding: 32rpx 28rpx; border: 3rpx dashed #e2a49f; border-radius: 28rpx; background: var(--red-soft); margin-bottom: 8rpx; }
+.ap-plus { flex: none; width: 80rpx; height: 80rpx; border-radius: 50%; background: var(--red); color: #fff; font-size: 52rpx; line-height: 76rpx; text-align: center; font-weight: 700; }
+.ap-t { font-size: 34rpx; font-weight: 700; color: var(--red-deep); }
+.ap-s { font-size: 26rpx; color: var(--muted); margin-top: 6rpx; }
+.row2.one { grid-template-columns: 1fr; }

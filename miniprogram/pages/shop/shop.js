@@ -2,7 +2,8 @@
 var B = require('../../lib/biz.js');
 var backup = require('../../lib/backup.js');
 var C = B.C, S = B.S;
-var VERSION = 'mp2';
+var VERSION = 'mp3';
+var bus = require('../../lib/bus.js');
 var PER_ROWS = [['am', '早市从'], ['noon', '午市从'], ['pm', '晚市从']];
 
 function yuanInput(fen) { return fen ? C.fmt(fen) : ''; }
@@ -12,16 +13,23 @@ Component({
   data: { prods: [], open: '', canDelProd: false, pers: [], places: [], equip: '', bk: null, version: VERSION, errs: 0, newPlace: '' },
   methods: {
     onLoad: function () { this.openId = ''; },
-    onShow: function () { this.selectTab(4); this.refresh(); this.takeBusToast(); },
+    onHide: function () { this.fillNames(); },
+    onShow: function () {
+      this.selectTab(4);
+      if (bus.addProd) { bus.addProd = false; this.onPAdd(); this.scrollToOpen(); }
+      else this.refresh();
+      this.takeBusToast();
+    },
+    scrollToOpen: function () { if (this.openId) wx.pageScrollTo({ selector: '#p-' + this.openId, duration: 200 }); },
 
     refresh: function () {
       var st = B.st(), ci = B.costInfo(), P = st.periods || C.DEFAULT_PERIODS, d = S.get(), days = B.daysSinceBackup();
       this.setData({
-        open: this.openId, canDelProd: st.products.length > 1,
+        open: this.openId, focus: !!this.focusName, canDelProd: true,
         prods: st.products.map(function (p, pi) {
           var unit = p.mode === 'stock' ? (p.unit || '个') : (p.unit || '份');
           return {
-            id: p.id, pi: pi, name: p.name, unitRaw: p.unit || '', unit: unit, mode: p.mode, icon: B.icon(B.forProduct(p.name)),
+            id: p.id, pi: pi, name: p.name, title: p.name || '新商品', unitRaw: p.unit || '', unit: unit, mode: p.mode, icon: B.icon(B.forProduct(p.name)),
             sum: p.mode === 'stock'
               ? '收摊盘点 · ' + p.skus.map(function (s) { return B.yuan(s.priceFen) + '/' + unit; }).join('、')
               : p.skus.map(function (s) { return (s.name && s.name !== '默认' ? s.name + ' ' : '') + B.yuan(s.priceFen); }).join(' · '),
@@ -44,7 +52,9 @@ Component({
 
     // ----- 货架：打字时只改数据，不重画（不然光标会跳） -----
     onToggle: function (e) { var id = e.currentTarget.dataset.id; this.openId = this.openId === id ? '' : id; this.refresh(); },
-    onPName: function (e) { var p = this.prod(e); p.name = e.detail.value.trim() || '未命名'; S.save(); },
+    onPName: function (e) { var p = this.prod(e); p.name = e.detail.value.trim(); S.save(); },
+    // 名字没填就离开：叫它“新商品”，免得首页出现没名字的按钮
+    fillNames: function () { var n = 0; B.st().products.forEach(function (p) { if (!p.name) { p.name = '新商品'; n++; } }); if (n) S.save(); },
     onPUnit: function (e) { var p = this.prod(e); p.unit = e.detail.value.trim() || '份'; S.save(); },
     onSName: function (e) { var s = this.prod(e).skus[Number(e.currentTarget.dataset.s)]; s.name = e.detail.value.trim(); S.save(); },
     onSPrice: function (e) {
@@ -52,7 +62,7 @@ Component({
       if (isNaN(fen) || fen < 0) return;
       s.priceFen = fen; S.save();
     },
-    onBlur: function () { this.refresh(); },
+    onBlur: function () { this.fillNames(); this.refresh(); },
     onMode: function (e) {
       var p = this.prod(e); p.mode = e.currentTarget.dataset.v;
       if (p.mode === 'stock' && p.skus.length === 1 && !p.skus[0].name) p.skus[0].name = '默认';
@@ -66,8 +76,8 @@ Component({
         success: function (m) { if (m.confirm) { p.skus.splice(si, 1); self.after(); } } });
     },
     onPAdd: function () {
-      var np = { id: S.uid('p_'), name: '新商品', mode: 'sell', unit: '份', skus: [S.defaultSku('默认', 0)] };
-      B.st().products.push(np); this.openId = np.id; this.after();
+      var np = { id: S.uid('p_'), name: '', mode: 'sell', unit: '份', skus: [S.defaultSku('默认', 0)] };
+      B.st().products.push(np); this.openId = np.id; this.focusName = true; this.after(); this.focusName = false;
     },
     onPDel: function (e) {
       var pi = Number(e.currentTarget.dataset.p), p = B.st().products[pi], self = this;

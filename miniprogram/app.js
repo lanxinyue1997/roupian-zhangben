@@ -3,9 +3,12 @@ var Store = require('./lib/store.js').Store;
 
 App({
   onLaunch: function () {
-    Store.load();
+    // 第一次打开（手机里还没有账本）：货架是空的，让用户自己加卖的东西，不预先放福鼎肉片
+    var fresh = !wx.getStorageSync('fuding-zhangben-v1');
+    var d = Store.load();
+    if (fresh) { d.settings.products = []; d.settings.mainSkuId = null; Store.save(); }
   },
   onError: function (msg) {
-    try { Store.logError({ ts: Date.now(), ver: 'mp1', msg: String(msg).slice(0, 300), where: 'mp' }); } catch (e) { /* 记错误不能再出错 */ }
+    try { Store.logError({ ts: Date.now(), ver: 'mp3', msg: String(msg).slice(0, 300), where: 'mp' }); } catch (e) { /* 记错误不能再出错 */ }
   }
 });
