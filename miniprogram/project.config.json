@@ -1,0 +1,16 @@
+{
+  "appid": "wx83d968d0531c0ef3",
+  "projectname": "随摊记",
+  "compileType": "miniprogram",
+  "description": "随摊记：摆摊记账小程序",
+  "setting": {
+    "es6": true,
+    "enhance": true,
+    "postcss": true,
+    "minified": true,
+    "urlCheck": true,
+    "ignoreUploadUnusedFiles": true
+  },
+  "packOptions": { "ignore": [], "include": [] },
+  "editorSetting": { "tabIndent": "insertSpaces", "tabSize": 2 }
+}

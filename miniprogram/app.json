@@ -1,0 +1,26 @@
+{
+  "pages": [
+    "pages/today/today",
+    "pages/shop/shop"
+  ],
+  "window": {
+    "navigationBarTitleText": "随摊记",
+    "navigationBarBackgroundColor": "#f1e8dc",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f1e8dc",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#69584e",
+    "selectedColor": "#c8302a",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/today/today", "text": "今日", "iconPath": "images/tab/today.png", "selectedIconPath": "images/tab/today-on.png" },
+      { "pagePath": "pages/shop/shop", "text": "店铺", "iconPath": "images/tab/shop.png", "selectedIconPath": "images/tab/shop-on.png" }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

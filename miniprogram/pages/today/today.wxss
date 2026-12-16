@@ -1,0 +1,66 @@
+.date { font-size: 30rpx; color: var(--muted); margin: 4rpx 4rpx 16rpx; }
+
+/* 出摊 */
+.start-btn { height: 112rpx; border-radius: 32rpx; background: var(--red); color: #fff; display: flex; align-items: center; justify-content: center; gap: 12rpx; font-size: 38rpx; font-weight: 700; margin-bottom: 24rpx; }
+.stall-bar { display: flex; align-items: center; gap: 20rpx; padding: 20rpx 24rpx; border-radius: 32rpx; background: var(--red-soft); border: 2rpx solid #f1c9c2; margin-bottom: 24rpx; }
+.sb-main { flex: 1; min-width: 0; }
+.sb-l1 { display: flex; align-items: center; gap: 12rpx; font-size: 34rpx; }
+.sb-dot { width: 18rpx; height: 18rpx; border-radius: 50%; background: var(--red); flex: none; }
+.sb-on { color: var(--red); font-weight: 700; }
+.sb-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-time { font-size: 28rpx; color: var(--muted); }
+.sb-time .b { color: var(--ink); }
+.sb-close { flex: none; display: flex; align-items: center; gap: 8rpx; height: 80rpx; padding: 0 28rpx; border-radius: 999rpx; background: #fff; border: 2rpx solid #f1c9c2; color: var(--red); font-weight: 700; font-size: 32rpx; }
+
+/* 卖货方块 */
+.prod-row { margin-bottom: 20rpx; }
+.prod-name { font-size: 30rpx; color: var(--muted); margin: 0 0 12rpx 4rpx; }
+.sku-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20rpx; }
+.sku-tile { display: flex; flex-direction: column; gap: 16rpx; min-width: 0; padding: 20rpx 16rpx 16rpx; border-radius: 36rpx; border: 2rpx solid var(--line); background: #fbf7f1; }
+.tile-pressed .st-plus { background: var(--red-deep); transform: scale(.97); }
+.st-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 4rpx; min-height: 72rpx; }
+.st-ic { width: 68rpx; height: 68rpx; flex: none; }
+.st-n { font-size: 38rpx; font-weight: 700; white-space: nowrap; }
+.st-n.long { font-size: 32rpx; }
+.st-plus { height: 104rpx; border-radius: 28rpx; background: var(--red); color: #fff; font-size: 52rpx; font-weight: 800; display: flex; align-items: center; justify-content: center; margin-top: auto; }
+.st-cnt { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8rpx; padding: 0 4rpx; font-size: 28rpx; color: var(--muted); }
+.st-price { color: var(--ink); }
+.st-cnt .b { color: var(--ink); font-size: 34rpx; }
+
+.just { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-top: 8rpx; padding: 16rpx 16rpx 16rpx 24rpx; border-radius: 28rpx; background: var(--chip); font-size: 30rpx; }
+.just-t { flex: 1; min-width: 0; }
+.just-amt { color: var(--red); font-weight: 700; }
+.just-btn { flex: none; display: flex; align-items: center; gap: 8rpx; height: 80rpx; padding: 0 28rpx; border-radius: 24rpx; background: #fce8e2; color: var(--red-deep); font-weight: 700; font-size: 30rpx; }
+.just.gone { color: var(--muted); }
+.just-btn.back { background: #fff; color: var(--ink); border: 2rpx solid var(--line); }
+
+/* 今天赚了 */
+.hero { position: relative; overflow: hidden; background: var(--red); color: #fff; border-radius: 44rpx; padding: 36rpx 40rpx; margin-bottom: 24rpx; }
+.mascot { position: absolute; right: 20rpx; top: 16rpx; width: 168rpx; height: 168rpx; }
+.hero-lbl { display: flex; align-items: center; gap: 8rpx; font-size: 32rpx; color: rgba(255, 255, 255, .82); }
+.tag-est { display: inline-block; margin-left: 8rpx; padding: 0 10rpx; border-radius: 8rpx; background: rgba(255, 255, 255, .22); font-size: 24rpx; color: #fff; }
+.hero-num { font-size: 112rpx; font-weight: 800; line-height: 1.1; margin: 4rpx 0 28rpx; }
+.yen { font-size: 60rpx; margin-right: 4rpx; }
+.hero-two { display: grid; grid-template-columns: 1fr 1fr; gap: 20rpx; }
+.h2 { background: rgba(255, 255, 255, .14); border-radius: 28rpx; padding: 16rpx 24rpx; }
+.h2-l { font-size: 28rpx; color: rgba(255, 255, 255, .82); }
+.h2-v { font-size: 44rpx; font-weight: 700; }
+.hero-goal { margin-top: 24rpx; }
+.hg-t { display: flex; justify-content: space-between; font-size: 28rpx; color: rgba(255, 255, 255, .9); margin-bottom: 8rpx; }
+.hg-bar { height: 16rpx; border-radius: 999rpx; background: rgba(255, 255, 255, .25); overflow: hidden; }
+.hg-fill { height: 100%; background: var(--gold); border-radius: 999rpx; }
+
+.pchips { display: flex; gap: 16rpx; margin-bottom: 24rpx; }
+.pchip { flex: 1; min-width: 0; background: #fff; border: 2rpx solid var(--line); border-radius: 28rpx; padding: 16rpx 8rpx; display: flex; flex-direction: column; align-items: center; }
+.pc-ic { width: 64rpx; height: 64rpx; }
+.pq { font-size: 40rpx; font-weight: 700; line-height: 1.2; }
+.unit { font-size: 24rpx; font-weight: 400; color: var(--muted); margin-left: 4rpx; }
+.pn { font-size: 24rpx; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+
+/* 今天买东西 */
+.cats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24rpx 0; margin-bottom: 16rpx; }
+.cat { display: flex; flex-direction: column; align-items: center; gap: 8rpx; font-size: 30rpx; }
+.ci { width: 108rpx; height: 108rpx; border-radius: 50%; background: #f7efe4; display: flex; align-items: center; justify-content: center; }
+.ci-img { width: 72rpx; height: 72rpx; }
+.ptag { margin-left: 8rpx; padding: 0 10rpx; border-radius: 8rpx; background: var(--gold-soft); color: #6b4413; font-size: 24rpx; }
+.small-empty { font-size: 28rpx; }

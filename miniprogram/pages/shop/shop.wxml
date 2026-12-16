@@ -1,0 +1,28 @@
+<view class="page">
+  <view class="card">
+    <view class="card-title">单价</view>
+    <block wx:for="{{prods}}" wx:for-item="p" wx:key="id">
+      <view wx:if="{{p.skus.length > 1}}" class="sub">{{p.name}}</view>
+      <view wx:for="{{p.skus}}" wx:for-item="s" wx:key="id" class="price-row">
+        <text class="pr-n">{{s.name}}</text>
+        <view class="money"><text class="yen">¥</text><input class="money-in" type="digit" value="{{s.price}}" data-sku="{{s.id}}" bindinput="onPrice" /></view>
+        <text class="muted per">/{{p.unit}}</text>
+      </view>
+    </block>
+    <view class="btn red save" bindtap="onSavePrices" hover-class="pressed">保存单价</view>
+    <view class="hint">加规格、加商品，下一版做。</view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">备份</view>
+    <view class="hint">账只存在这部手机的微信里。隔几天「存一份」，发给「文件传输助手」，换手机、删了小程序也不怕。</view>
+    <view class="row2">
+      <view class="btn red" bindtap="onBackup" hover-class="pressed"><image class="ic20" src="/images/ui/save-w.png" />存一份</view>
+      <view class="btn ghost" bindtap="onRestore" hover-class="pressed">从备份恢复</view>
+    </view>
+    <view class="hint mt">上次存：{{lastBackup || '还没存过'}} · 现在一共 {{count}} 条账</view>
+    <view class="hint">原来网页版「摆摊账本」的账也能搬过来：网页版里点「存一份」发到微信，再在这里点「从备份恢复」。</view>
+  </view>
+
+  <view class="ver">随摊记 {{version}}</view>
+</view>

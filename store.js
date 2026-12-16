@@ -13,6 +13,11 @@
   'use strict';
   var KEY = 'fuding-zhangben-v1';
   var data = null;
+  // 同一份代码给网页和微信小程序用：网页存在浏览器里（localStorage），小程序存在微信里（wx.setStorageSync）
+  var inWx = typeof wx !== 'undefined' && wx && typeof wx.getStorageSync === 'function';
+  function readRaw() { return inWx ? (wx.getStorageSync(KEY) || null) : localStorage.getItem(KEY); }
+  function writeRaw(text) { if (inWx) wx.setStorageSync(KEY, text); else localStorage.setItem(KEY, text); }
+  var Calc = (root && root.Calc) || (typeof require === 'function' ? require('./calc.js') : null);
 
   function uid(prefix) {
     return (prefix || '') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -52,7 +57,7 @@
   }
 
   function load() {
-    try { data = JSON.parse(localStorage.getItem(KEY)); } catch (e) { data = null; }
+    try { data = JSON.parse(readRaw()); } catch (e) { data = null; }
     if (!data || data.version !== 1) data = defaults();
     upgrade(data);
     return data;
@@ -80,7 +85,7 @@
   }
 
   function save() {
-    localStorage.setItem(KEY, JSON.stringify(data));
+    writeRaw(JSON.stringify(data));
   }
 
   // ---------- 记账流水 ----------
@@ -106,7 +111,7 @@
     data.records.push({
       id: uid('r_'), ts: Date.now(), device: data.device, type: 'session',
       date: rec.date, session: rec.session,
-      fixedFen: root.Calc.sessionFixedFen(data.settings.fixed[rec.session])
+      fixedFen: Calc.sessionFixedFen(data.settings.fixed[rec.session])
     });
   }
 
@@ -292,7 +297,7 @@
     save();
   }
 
-  root.Store = {
+  var Store = {
     clearRecords: clearRecords,
     exportText: exportText, markBackup: markBackup, parseBackup: parseBackup, mergeRecords: mergeRecords, importBackup: importBackup,
     load: load, save: save, uid: uid, defaultSku: defaultSku,
@@ -300,4 +305,6 @@
     add: add, update: update, remove: remove, restore: restore, logError: logError, undoLast: undoLast, setStock: setStock, getStock: getStock,
     setTripStock: setTripStock, getTripStock: getTripStock
   };
-})(this);
+  if (root) root.Store = Store;
+  if (typeof module !== 'undefined' && module.exports) module.exports.Store = Store;
+})(typeof window !== 'undefined' && window.document ? window : (typeof module !== 'undefined' ? module.exports : this));

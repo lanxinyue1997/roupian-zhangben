@@ -1,0 +1,60 @@
+/* 随摊记：和网页版同一套颜色。红 = 赚钱/按钮，绿 = 亏，金 = 目标。1px ≈ 2rpx */
+page {
+  --bg: #f1e8dc; --card: #ffffff; --line: #e9ddcd; --chip: #f8f3ec; --ink: #2b1d16; --muted: #69584e;
+  --red: #c8302a; --red-deep: #9e211c; --red-soft: #fbede9; --gold: #e7b85a; --gold-deep: #b8862c; --gold-soft: #fdf3dc; --green: #2f8f4e;
+  background: var(--bg); color: var(--ink); font-size: 34rpx; line-height: 1.55;
+  font-family: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", sans-serif;
+}
+.page { padding: 8rpx 32rpx 32rpx; }
+.b { font-weight: 700; }
+.muted { color: var(--muted); }
+.pressed { opacity: .75; }
+.ic18 { width: 36rpx; height: 36rpx; flex: none; }
+.ic20 { width: 40rpx; height: 40rpx; flex: none; }
+.ic24 { width: 48rpx; height: 48rpx; flex: none; }
+
+.card {
+  background: var(--card); border: 2rpx solid var(--line); border-radius: 36rpx; padding: 32rpx; margin-bottom: 24rpx;
+  box-shadow: 0 2rpx 4rpx rgba(80, 45, 20, .05), 0 12rpx 32rpx -16rpx rgba(80, 45, 20, .14);
+}
+.card-title { display: flex; align-items: center; gap: 12rpx; font-size: 34rpx; font-weight: 700; margin-bottom: 20rpx; }
+.card-title .small { margin-left: auto; font-size: 26rpx; font-weight: 400; color: var(--muted); }
+.empty { color: var(--muted); font-size: 30rpx; padding: 16rpx 0; }
+
+.list-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8rpx; }
+.list-item { display: flex; align-items: center; gap: 20rpx; min-height: 112rpx; border-top: 2rpx solid var(--line); font-size: 32rpx; }
+.li-main { flex: 1; min-width: 0; }
+.li-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.li-s { display: flex; align-items: center; gap: 8rpx; font-size: 26rpx; color: var(--muted); }
+.amt { font-weight: 700; }
+.amt.up { color: var(--red); }
+.x { width: 72rpx; height: 72rpx; border-radius: 50%; background: var(--chip); display: flex; align-items: center; justify-content: center; flex: none; }
+.per-tag { padding: 0 12rpx; border-radius: 999rpx; font-size: 24rpx; background: #fdf1cf; color: #7a5200; }
+.per-tag.per-noon { background: #fdebd9; color: #a14b12; }
+.per-tag.per-pm { background: #ece7f6; color: #4f3a85; }
+.fold { text-align: center; color: var(--muted); font-size: 28rpx; padding: 16rpx 0 0; border-top: 2rpx solid var(--line); }
+
+.btn { height: 96rpx; border-radius: 32rpx; display: flex; align-items: center; justify-content: center; gap: 8rpx; font-size: 34rpx; font-weight: 700; }
+.btn.red { background: var(--red); color: #fff; }
+.btn.ghost { background: #fff; border: 2rpx solid var(--line); color: var(--ink); font-weight: 400; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20rpx; margin-top: 24rpx; }
+
+.field { margin-bottom: 20rpx; }
+.label { font-size: 28rpx; color: var(--muted); margin-bottom: 8rpx; }
+.input { height: 88rpx; padding: 0 24rpx; border-radius: 24rpx; background: var(--chip); border: 2rpx solid var(--line); font-size: 32rpx; }
+.input.big { font-size: 40rpx; font-weight: 700; }
+.chips { display: flex; flex-wrap: wrap; gap: 16rpx; margin-bottom: 20rpx; }
+.chip { padding: 12rpx 24rpx; border-radius: 999rpx; background: var(--chip); border: 2rpx solid var(--line); font-size: 28rpx; }
+.chip.on { background: var(--red-soft); border-color: var(--red); color: var(--red-deep); font-weight: 700; }
+
+.mask { position: fixed; left: 0; right: 0; top: 0; bottom: 0; background: rgba(40, 20, 10, .45); z-index: 20; display: flex; align-items: flex-end; }
+.sheet { width: 100%; max-height: 86vh; overflow-y: auto; background: #fff; border-radius: 40rpx 40rpx 0 0; padding: 36rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); box-sizing: border-box; }
+.sheet-h { text-align: center; font-size: 38rpx; font-weight: 700; margin-bottom: 24rpx; }
+
+.toast {
+  position: fixed; left: 32rpx; right: 32rpx; bottom: 28rpx; z-index: 30; display: flex; align-items: center; gap: 16rpx;
+  background: rgba(43, 29, 22, .92); color: #fff; border-radius: 28rpx; padding: 20rpx 24rpx; font-size: 30rpx;
+}
+.toast-t { flex: 1; min-width: 0; }
+.toast-act { flex: none; padding: 8rpx 24rpx; border-radius: 999rpx; border: 2rpx solid var(--gold); color: var(--gold); font-weight: 700; }
+.bottom-space { height: 40rpx; }
