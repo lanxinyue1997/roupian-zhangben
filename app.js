@@ -8,7 +8,7 @@
   S.load();
 
   // 版本号：和 sw.js 里的 VERSION 一起改（calc.test.js 会检查两边一致）
-  var VERSION = 'v21';
+  var VERSION = 'v22';
   // 出错时记下来（跟着备份文件一起导出），家里人说“坏了”时能查到是哪里
   function logErr(msg, where) {
     S.logError({ ts: Date.now(), ver: VERSION, msg: String(msg || '').slice(0, 300), where: String(where || '').slice(0, 200), page: (state && state.page) || '' });
@@ -335,7 +335,7 @@
       '<div><small>花出去' + (est ? '<span class="tag-est s">估</span>' : '') + '</small><b><i>¥</i>' + C.fmt(spent) + '</b></div>' +
       '<div>' + third + '</div></div>';
 
-    // ===== 卖了多少：每个商品一条横条 =====
+    // ===== 卖了多少：每个商品一个大数，单位跟着商品走（碗、笼、个） =====
     var rows = [], seen = {};
     st.products.forEach(function (pr) {
       seen[pr.id] = true;
@@ -345,51 +345,49 @@
     Object.keys(day.byProduct).forEach(function (id) {
       if (!seen[id]) rows.push({ name: day.byProduct[id].name, qty: day.byProduct[id].qty, unit: '份' });
     });
-    var max = rows.reduce(function (m, r) { return Math.max(m, r.qty); }, 0) || 1;
     var html = '<div class="card sum-card"><div class="card-title">卖了多少' +
       (rows.length > 1 ? '<small>共 <b>' + day.totalItems + '</b> 份</small>' : '') + '</div>' +
-      '<div class="pbars">' + rows.map(function (r) {
-        return '<div class="pb"><span class="pb-ic">' + I.cat(I.forProduct(r.name), 26) + '</span>' +
-          '<span class="pb-n">' + esc(r.name) + '</span>' +
-          '<span class="pb-bar"><i style="width:' + Math.round(r.qty / max * 100) + '%"></i></span>' +
-          '<span class="pb-q">' + r.qty + '<small>' + esc(r.unit) + '</small></span></div>';
+      '<div class="score' + ({ 1: ' one', 2: ' two', 4: ' four' }[rows.length] || '') + '">' + rows.map(function (r) {
+        return '<div class="sc' + (r.qty ? '' : ' zero') + '"><span class="sc-ic">' + I.cat(I.forProduct(r.name), 26) + '</span>' +
+          '<span class="sc-q"><b>' + r.qty + '</b><small>' + esc(r.unit) + '</small></span><span class="sc-n">' + esc(r.name) + '</span></div>';
       }).join('') + '</div>';
 
-    // 目标（整块可以点，点了改目标）
+    // 目标：碗里的汤跟着涨，满了冒热气、盖个「达成」章（整块可以点，点了改目标）
     if (!g) {
-      html += '<button class="goal-box empty-goal" data-goal="1">' + I.svg('flag', 22) + '设个今天的目标，看着更有劲</button>';
+      html += '<button class="goal-box empty-goal" data-goal="1"><span class="gb-art">' + I.bowl(0, 'flat', 52) + '</span>' +
+        '<span class="gb-txt"><b>设个今天的目标</b><small>卖得越多，碗里的汤越满</small></span>' + I.svg('down', 18) + '</button>';
     } else {
       var targetText = g.type === 'bowls' ? g.target + ' ' + esc(mu) : yuan(g.targetFen);
-      var head = '<div class="goal-head"><span class="gt">' + I.svg('flag', 18) + '今天目标 ' + targetText +
-        (g.todayOnly ? '（只限今天）' : '') + '</span><span class="edit">改' + I.svg('edit', 14) + '</span></div>';
+      var head = '<span class="goal-head"><span class="gt">今天目标 ' + targetText +
+        (g.todayOnly ? '（只限今天）' : '') + '</span><span class="edit">改' + I.svg('edit', 14) + '</span></span>';
       if (g.reached) {
         var more = g.type === 'bowls' ? g.done - g.target : -g.gapFen;
         var sub = more > 0
           ? (g.type === 'bowls' ? '已经多卖了 <b>' + more + '</b> ' + esc(mu) + '，' : '已经多赚了 <b>' + yuan(more) + '</b>，') + CHEERS[new Date().getDate() % CHEERS.length]
           : CHEERS[new Date().getDate() % CHEERS.length];
-        html += '<button class="goal-box done' + (justReached ? ' pop' : '') + '" data-goal="1">' + head +
-          '<div class="done-title">目标达成！</div><div class="done-sub">' + sub + '</div>' +
-          '<div class="stamp">达成</div></button>';
+        html += '<button class="goal-box done' + (justReached ? ' pop' : '') + '" data-goal="1"><span class="gb-art">' + I.bowl(1, 'happy', 78) +
+          '<span class="stamp">达成</span></span><span class="gb-txt">' + head +
+          '<span class="done-title">目标达成！</span><span class="done-sub">' + sub + '</span></span></button>';
       } else {
+        var lvl = g.ratio > 0 ? 0.12 + 0.88 * Math.min(1, g.ratio) : 0;
         var left = g.type === 'bowls'
           ? '还差<b>' + g.bowlsLeft + '</b>' + esc(mu)
-          : '还差<b>' + yuan(g.gapFen) + '</b>' + (g.bowlsLeft === null ? '' : '，约 ' + g.bowlsLeft + ' ' + esc(mu));
-        html += '<button class="goal-box" data-goal="1">' + head +
-          '<div class="goal-left">' + left + '</div>' +
-          '<div class="goal-bar"><i style="width:' + Math.round(g.ratio * 100) + '%"></i></div></button>';
+          : '还差<b>' + yuan(g.gapFen) + '</b>' + (g.bowlsLeft === null ? '' : '<span class="gl-b">约 ' + g.bowlsLeft + ' ' + esc(mu) + '</span>');
+        html += '<button class="goal-box" data-goal="1"><span class="gb-art">' + I.bowl(lvl, g.ratio > 0 ? 'smile' : 'flat', 78) + '</span>' +
+          '<span class="gb-txt">' + head + '<span class="goal-left">' + left + '</span></span></button>';
       }
     }
     html += '</div>';
 
-    // 今天出了哪几趟（点了能改时间、地点）+ 出摊时长和时薪
+    // 今天出了哪几趟：先一条时间线（几点在摆、几点卖得多），下面每趟一行（点了能改时间、地点）
     if (day.trips.length) {
       // 不到 1 小时写“共 20 分”；不到半小时不算时薪（刚出摊几分钟，除出来的数没意义）
       var mins = day.trips.reduce(function (n, t) { return n + C.tripMinutes(t, Date.now()); }, 0);
       var hrs = day.hours > 0 ? '共 ' + (day.hours < 1 ? Math.round(mins) + ' 分钟' : day.hours + ' 小时') +
         (hourly ? ' · 时薪' + (est ? '约 ' : ' ') + '<b>' + yuan(Math.round(p.profitFen / day.hours)) + '</b>' : '') : '';
       html += '<div class="card trips-card"><div class="card-title">今天出摊' +
-        tip('点「开始出摊」「收摊」自动记时间，出摊时长 = 每一趟的收摊时间 − 出摊时间，加起来。时薪 = 今天赚的 ÷ 出摊时长。点某一趟可以改时间和地点。') +
-        '<small>' + hrs + '</small></div>' + St.tripRows(day.trips) + '</div>';
+        tip('点「开始出摊」「收摊」自动记时间，出摊时长 = 每一趟的收摊时间 − 出摊时间，加起来。时薪 = 今天赚的 ÷ 出摊时长。上面的小柱子是每一小段时间卖了几份：刚出摊时 15 分钟一根，摆久了半小时、一小时一根（补记的没有钟点，不画）。点某一趟可以改时间和地点。') +
+        '<small>' + hrs + '</small></div>' + St.timeline(day.trips, bizToday()) + St.tripRows(day.trips) + '</div>';
     }
     $('board').innerHTML = html;
 
@@ -617,8 +615,15 @@
     var b = e.target.closest('.sku-tile'); if (!b) return;
     var f = C.findSku(settings(), b.dataset.sku); if (!f) return;
     var res = addSale(f.product, f.sku, 1, null, 'tap');
+    // 点到的那一格：红圈荡开、「+1」往上飘一下（手机设了「减少动态效果」就不飘）
     var nb = $('quickButtons').querySelector('[data-sku="' + f.sku.id + '"]');
-    if (nb) nb.classList.add('bump');
+    if (nb) {
+      nb.classList.add('bump');
+      var fly = document.createElement('span');
+      fly.className = 'st-fly'; fly.setAttribute('aria-hidden', 'true'); fly.textContent = '+1';
+      nb.appendChild(fly);
+      setTimeout(function () { if (fly.parentNode) fly.parentNode.removeChild(fly); }, 800);
+    }
     if (res && res.auto) St.autoToast(res.trip, '+1 ' + label(f.product, f.sku));
     else toast('+1 ' + label(f.product, f.sku));
   });
@@ -743,22 +748,26 @@
     var no = C.tripsOn(S.get().records, t.date).map(function (x) { return x.id; }).indexOf(t.id) + 1;
     var html = '<div class="card-title">收摊盘点' +
       tip('出摊时填带了几个，收摊时填剩几个，自动算卖了多少。每一趟分开填。') + (tt.n > 1 ? '<small>第 ' + no + ' 趟</small>' : '') + '</div>';
+    // 一个商品一行算式：带了 − 剩下 = 卖了（和自己数蛋的顺序一样）
     list.forEach(function (x) {
       var r = S.getTripStock(t.id, x.sku.id);
       var brought = r && r.brought ? r.brought : '';
       var noLeft = !r || r.left === null || r.left === undefined;
       var left = noLeft ? '' : r.left;
       var sold = r ? C.stockSold(r) : 0, u = x.product.unit || '个';
-      var res = brought && noLeft ? '<small>收摊填剩几' + esc(u) + '</small>'
-        : (brought || !noLeft ? '卖了 <b>' + sold + '</b> ' + esc(u) + '<br>' + yuan(sold * x.sku.priceFen) : '');
-      if (r && !noLeft && r.left > r.brought) res += '<span class="warn">剩下的比带的还多？</span>';
+      var done = !!brought && !noLeft;
+      var out = done
+        ? '<b>' + sold + '<small>' + esc(u) + '</small></b><small>' + yuan(sold * x.sku.priceFen) + '</small>'
+        : '<b class="none">—</b><small>' + (brought ? '收摊填剩几' + esc(u) : '先填带了几' + esc(u)) + '</small>';
       html += '<div class="stock-row"><div class="stk-h"><span class="stk-ic">' + I.cat(I.forProduct(x.product.name), 30) + '</span>' +
-        '<span class="stk-t"><b>' + esc(label(x.product, x.sku)) + '</b><small>' + yuan(x.sku.priceFen) + ' / ' + esc(u) + '</small></span>' +
-        '<span class="stk-res">' + res + '</span></div>' +
-        '<div class="stock-inputs">' +
+        '<span class="stk-t"><b>' + esc(label(x.product, x.sku)) + '</b><small>' + yuan(x.sku.priceFen) + ' / ' + esc(u) + '</small></span></div>' +
+        '<div class="stk-eq">' +
         '<label class="stk-f"><span>带了几' + esc(u) + '</span><input id="sb_' + x.sku.id + '" inputmode="numeric" data-stock="' + x.sku.id + '" data-f="brought" value="' + brought + '" placeholder="填"></label>' +
+        '<i class="stk-op" aria-hidden="true">−</i>' +
         '<label class="stk-f"><span>剩下几' + esc(u) + '</span><input id="sl_' + x.sku.id + '" inputmode="numeric" data-stock="' + x.sku.id + '" data-f="left" value="' + left + '" placeholder="填"></label>' +
-        '</div></div>';
+        '<i class="stk-op" aria-hidden="true">=</i>' +
+        '<div class="stk-out' + (done ? ' on' : '') + '" aria-live="polite"><span>卖了</span>' + out + '</div></div>' +
+        (r && !noLeft && r.left > r.brought ? '<div class="stk-warn">剩下的比带的还多？再数一下</div>' : '') + '</div>';
     });
     card.innerHTML = html;
   }
@@ -934,8 +943,8 @@
 
   function renderPurchases() {
     var list = S.get().records.filter(function (r) { return !r.deleted && r.type === 'purchase' && r.date === bizToday(); }).reverse();
-    var box = $('purchaseList');
-    if (!list.length) { box.innerHTML = '<div class="empty">买了肉、粉这些，点上面的图标记一笔</div>'; return; }
+    var box = $('purchaseList'), sumEl = $('buySum');
+    if (!list.length) { sumEl.textContent = '点图标记一笔'; box.innerHTML = '<div class="empty">买了肉、粉这些，点上面的图标记一笔</div>'; return; }
     var total = 0, once = 0;
     var items = list.map(function (r) {
       if (r.oneTime) once += r.amountFen; else total += r.amountFen;
@@ -947,8 +956,8 @@
         '<span class="li-s">' + hhmm(r.ts) + '</span></span>' +
         '<span class="amt">' + yuan(r.amountFen) + '</span></button>';
     });
-    box.innerHTML = '<div class="list-head"><b>今天买的</b><span>已花<b>' + yuan(total) + '</b></span></div>' +
-      foldList(items, state.openBuys, 'buys') +
+    sumEl.innerHTML = '已花 <b>' + yuan(total) + '</b>';
+    box.innerHTML = foldList(items, state.openBuys, 'buys') +
       (once ? '<div class="sum-line">另有一次性支出 ' + yuan(once) + '，不算进今天的利润</div>' : '');
   }
 
@@ -1560,5 +1569,69 @@
     }).catch(function () {});
   }
 
+  // =====================================================
+  //  新版本提示：手机里用的是旧版、后台已经下好新版时，底部弹一条「有新版本了」，点「刷新」才换
+  //  （不自动刷新：免得正在填数的时候页面突然跳掉）
+  // =====================================================
+  var VER_KEY = 'zhangben-ver';   // 上次打开的是哪个版本：换了版本后提示一句「已经是新版本了」
+  function setupUpdate() {
+    try {
+      var last = localStorage.getItem(VER_KEY);
+      if (last && last !== VERSION) setTimeout(function () { toast('已经换成新版本了'); }, 600);
+      localStorage.setItem(VER_KEY, VERSION);
+    } catch (e) { /* 存不了就不提示 */ }
+    if (!('serviceWorker' in navigator) || !/^https?:/.test(location.protocol)) return;
+    var SWV = 'zhangben-' + VERSION, want = false, lastCheck = Date.now();
+    navigator.serviceWorker.addEventListener('controllerchange', function () { if (want) location.reload(); });
+    // 问后台下好的那一份是哪个版本
+    function ask(w) {
+      return new Promise(function (res) {
+        var ch = new MessageChannel(), t = setTimeout(function () { res(null); }, 2000);
+        ch.port1.onmessage = function (e) { clearTimeout(t); res(e.data); };
+        try { w.postMessage('version', [ch.port2]); } catch (e) { clearTimeout(t); res(null); }
+      });
+    }
+    function check(reg) {
+      var w = reg.waiting;
+      if (!w || !navigator.serviceWorker.controller) return;
+      ask(w).then(function (v) {
+        if (v === SWV) w.postMessage('skip');   // 这个页面本来就是新版，只是离线那份还没换：悄悄换上，不用提示
+        else showUpdate(w);
+      });
+    }
+    function showUpdate(w) {
+      var bar = $('updateBar');
+      if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'updateBar'; bar.className = 'update-bar'; bar.setAttribute('role', 'status');
+        document.body.appendChild(bar);
+      }
+      bar.innerHTML = '<span class="ub-ic">' + I.svg('refresh', 20) + '</span><span class="ub-t"><b>有新版本了</b><small>点刷新就换上，记的账不会丢</small></span>' +
+        '<button type="button" class="ub-go" id="ubGo">刷新</button>' +
+        '<button type="button" class="ub-x" id="ubX" aria-label="先不刷新">' + I.svg('x', 16) + '</button>';
+      bar.hidden = false;
+      $('ubGo').onclick = function () {
+        want = true; $('ubGo').disabled = true; $('ubGo').textContent = '正在换…';
+        w.postMessage('skip');
+        setTimeout(function () { location.reload(); }, 3000);   // 万一没反应，3 秒后直接刷新
+      };
+      $('ubX').onclick = function () { bar.hidden = true; };   // 下次回到这个页面再提醒
+    }
+    navigator.serviceWorker.register('sw.js').then(function (reg) {
+      check(reg);
+      reg.addEventListener('updatefound', function () {
+        var nw = reg.installing; if (!nw) return;
+        nw.addEventListener('statechange', function () { if (nw.state === 'installed') check(reg); });
+      });
+      // 放在后台很久的页面，切回来时看看网上有没有新版（最多 10 分钟问一次）
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) return;
+        if (Date.now() - lastCheck > 10 * 60000) { lastCheck = Date.now(); reg.update().catch(function () {}); }
+        check(reg);
+      });
+    }).catch(function () {});
+  }
+
   renderToday();
+  setupUpdate();
 })();

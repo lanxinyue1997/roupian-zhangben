@@ -51,7 +51,7 @@
 
         <!-- 今天买东西 -->
         <div class="card buy-card">
-          <div class="card-title">今天买东西<small>点图标记一笔</small></div>
+          <div class="card-title">今天买东西<small id="buySum">点图标记一笔</small></div>
           <div class="cats" id="purchaseButtons"></div>
           <div class="buy-list" id="purchaseList"></div>
         </div>
@@ -96,11 +96,6 @@
   <script src="life.js"></script>
   <script src="ai-core.js"></script>
   <script src="ai.js"></script>
-  <script>
-    // 让它可以离线使用（只有在网址上打开时才生效，直接双击文件打开时会跳过）
-    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('sw.js');
-    }
-  </script>
+  <!-- 离线使用和新版本提示：在 app.js 最后（setupUpdate） -->
 </body>
 </html>

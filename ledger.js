@@ -95,18 +95,18 @@
   }
   function summaryCard(R, rd) {
     var t = R.totals;
-    return '<div class="card"><div class="kv">' +
-      '<div><span>经营利润</span><b class="' + signCls(t.realProfitFen) + '">' + yuan(t.realProfitFen) + '</b></div>' +
-      kv('出摊', t.operatingDays + ' 天', rd.count ? tip('另有 ' + rd.count + ' 天没出摊：' + Object.keys(rd.byReason).map(function (k) {
+    return '<div class="card strip-card"><div class="strip">' +
+      kv('经营利润', '<b class="' + signCls(t.realProfitFen) + '">' + yuan(t.realProfitFen) + '</b>') +
+      kv('出摊', '<b>' + t.operatingDays + '<i class="u">天</i></b>', rd.count ? tip('另有 ' + rd.count + ' 天没出摊：' + Object.keys(rd.byReason).map(function (k) {
         return St.restText({ reason: k }) + ' ' + rd.byReason[k] + ' 天';
       }).join('，') + '。') : '') +
-      kv('日均', t.avgBowls + ' ' + esc(A.mainUnit())) +
-      kv('时薪', t.hourlyFen === null || t.hours < 0.5 ? '—' : yuan(t.hourlyFen),
+      kv('日均', '<b>' + t.avgBowls + '<i class="u">' + esc(A.mainUnit()) + '</i></b>') +
+      kv('时薪', '<b>' + (t.hourlyFen === null || t.hours < 0.5 ? '—' : yuan(t.hourlyFen)) + '</b>',
         tip(t.hourlyFen === null || t.hours < 0.5 ? '在「今日」点「开始出摊」「收摊」，就自动算出摊时长和时薪。' : '按有出摊时长的 ' + t.hours + ' 小时算：经营利润 ÷ 小时数。出摊时长按每一趟的出摊、收摊时间算；以前手动填的小时数也算进去。')) +
       '</div></div>';
   }
   function kv(k, v, extra) {
-    return '<div><span>' + k + (extra || '') + '</span><b>' + v + '</b></div>';
+    return '<div><span>' + k + (extra || '') + '</span>' + v + '</div>';
   }
 
   // ---------- 全年：12 个月的经营利润 ----------
@@ -137,8 +137,18 @@
     var rest = C.restDays(S.get().records, cells.from, cells.to).byDate;
     var byDate = {};
     R.days.forEach(function (d) { byDate[d.date] = d; });
-    var total = 0;
-    R.days.forEach(function (d) { total += d.realProfitFen; });
+    var total = 0, maxUp = 0, maxDown = 0;
+    R.days.forEach(function (d) {
+      total += d.realProfitFen;
+      if (d.realProfitFen > maxUp) maxUp = d.realProfitFen;
+      if (-d.realProfitFen > maxDown) maxDown = -d.realProfitFen;
+    });
+    // 深浅分 4 档（亏的 2 档）：和这个月赚得最多的那天比
+    function level(v) {
+      if (v > 0) return ' l' + Math.max(1, Math.min(4, Math.ceil(v / maxUp * 4)));
+      if (v < 0) return -v > maxDown / 2 ? ' l2' : ' l1';
+      return '';
+    }
     var canPrev = ym > firstMonth(), canNext = ym < td.slice(0, 7);
     var mnum = Number(ym.slice(5));
 
@@ -157,7 +167,7 @@
         var isToday = date === td, future = date > td;
         // 出过摊的写赚了多少；标了没出摊的写“休”（那天只买了东西、没卖，也算没出摊）
         if (d && (d.operated || (operated(d) && !rest[date]))) {
-          var cls = d.realProfitFen > 0 ? 'up' : d.realProfitFen < 0 ? 'down' : 'flat';
+          var cls = (d.realProfitFen > 0 ? 'up' : d.realProfitFen < 0 ? 'down' : 'flat') + level(d.realProfitFen);
           html += '<button class="cal-d ' + cls + (isToday ? ' today' : '') + '" data-day="' + date + '">' +
             '<span class="n">' + (isToday ? '今' : n) + '</span><span class="v">' + short(d.realProfitFen) + '</span></button>';
         } else if (rest[date]) {
@@ -172,13 +182,14 @@
           html += '<div class="cal-d future"><span class="n">' + n + '</span></div>';
         }
       });
-      html += '</div>';
+      html += '</div><div class="cal-key" aria-hidden="true"><span>赚得少</span><i class="up l1"></i><i class="up l2"></i><i class="up l3"></i><i class="up l4"></i><span>多</span>' +
+        '<i class="down l2"></i><span>亏</span><i class="rest"></i><span>没出摊</span></div>';
     } else {
       html += '<div class="chart" id="chart"></div>';
     }
 
     html += '<div class="cal-sum"><span>' + mnum + '月累计经营利润' +
-      tip('这个月每天“营业额 − 当天买东西花的钱”加起来，不含摊车、广告这类一次性支出。红色是赚，绿色是亏，点日历上的某一天看明细。写“休”的是没出摊的日子；空白的日子什么都没记，点一下可以补记“那天没出摊”。') +
+      tip('这个月每天“营业额 − 当天买东西花的钱”加起来，不含摊车、广告这类一次性支出。红色是赚（颜色越深赚得越多，和这个月赚得最多的那天比），绿色是亏，点日历上的某一天看明细。写“休”的是没出摊的日子；空白的日子什么都没记，点一下可以补记“那天没出摊”。') +
       '</span><b class="' + signCls(total) + '">' + signed(total) + '</b></div>';
 
     $('calCard').innerHTML = html;
@@ -317,7 +328,7 @@
   var DTYPE = { sale: 1, extra: 1, stock: 1, purchase: 1 };
   function bubble(icon, tone) { return A.cb(icon, tone, 20); }
   function amtHtml(fen, isIn) { return '<span class="amt' + (isIn ? ' up' : '') + '">' + (isIn ? '+' : '-') + C.fmt(fen) + '</span>'; }
-  function xBtn(id) { return '<button class="x" data-bdel="' + id + '" aria-label="删除">' + ic('x', 18) + '</button>'; }
+  function chev() { return '<span class="chev">' + ic('down', 18) + '</span>'; }
   function skuLabel(r) { return r.productName + (r.skuName && r.skuName !== '默认' ? '·' + r.skuName : ''); }
   function stockSold(r) { return Math.max(0, (Number(r.brought) || 0) - (Number(r.left) || 0)); }
   function recsOfMonth(ym) {
@@ -357,20 +368,20 @@
         rows.push('<div class="list-item tap" data-dsale="' + date + '|' + esc(g.r.skuId) + '" role="button" tabindex="0">' +
           bubble(window.Icons.forProduct(g.r.productName), 'r') +
           '<div class="li-main"><span class="li-t">' + esc(skuLabel(g.r)) + '</span><span class="li-s">' + g.qty + ' ' + esc(unit) + (g.n !== g.qty ? ' · ' + g.n + ' 笔' : '') + '</span></div>' +
-          amtHtml(g.fen, true) + '<span class="chev">' + ic('down', 18) + '</span></div>');
+          amtHtml(g.fen, true) + chev() + '</div>');
       });
       rs.forEach(function (r) {
         if (r.type === 'extra') {
           inFen += r.amountFen;
           rows.push('<div class="list-item tap" data-dedit="' + r.id + '" role="button" tabindex="0">' + bubble(PICON[r.session] || 'pen', 'o') +
             '<div class="li-main"><span class="li-t">登记营业额' + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span><span class="li-s">' + (PNAME[r.session] || '') + '</span></div>' +
-            amtHtml(r.amountFen, true) + xBtn(r.id) + '</div>');
+            amtHtml(r.amountFen, true) + chev() + '</div>');
         } else if (r.type === 'stock') {
           var sold = stockSold(r), fen = sold * (r.priceFen || 0);
           inFen += fen;
           rows.push('<div class="list-item tap" data-dstock="' + r.id + '" role="button" tabindex="0">' + bubble(window.Icons.forProduct(r.productName || ''), 'y') +
             '<div class="li-main"><span class="li-t">' + esc(skuLabel(r)) + '</span><span class="li-s">' + (PNAME[r.session] ? PNAME[r.session] + ' · ' : '') + '带 ' + (r.brought || 0) + ' 剩 ' + (r.left || 0) + ' · 卖了 ' + sold + ' ' + esc(A.unitOfProduct(r.productId)) + '</span></div>' +
-            amtHtml(fen, true) + '<span class="chev">' + ic('down', 18) + '</span></div>');
+            amtHtml(fen, true) + chev() + '</div>');
         }
       });
       rs.forEach(function (r) {
@@ -381,7 +392,7 @@
         rows.push('<div class="list-item tap" data-dedit="' + r.id + '" role="button" tabindex="0">' + bubble(cat[2], 's') +
           '<div class="li-main"><span class="li-t">' + esc(A.catName(r.category)) + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span>' +
           (sub ? '<span class="li-s">' + esc(sub) + '</span>' : '') + '</div>' +
-          amtHtml(r.amountFen, false) + xBtn(r.id) + '</div>');
+          amtHtml(r.amountFen, false) + chev() + '</div>');
       });
       html += '<div class="card life-day biz-day' + (date === td ? ' today-day' : '') + '"><div class="ld-head"><span>' + (date === td ? '<b class="ld-today">今天</b>' : '') + dateLabel(date) + '</span><span class="ld-sum">' +
         (inFen ? '<em class="up">收 ' + yuan(inFen) + '</em>' : '') + (outFen ? '<em>支 ' + yuan(outFen) + '</em>' : '') + '</span></div>' +
@@ -543,8 +554,6 @@
     if (bl) { St.openRest(bl.dataset.blank, function () { render(); }); return; }
     // 明细
     if (e.target.closest('[data-dmore]')) { state.dn += 7; render(); return; }
-    var xd = e.target.closest('[data-bdel]');
-    if (xd) { delRec(xd.dataset.bdel); return; }
     var ds = e.target.closest('[data-dsale]');
     if (ds) { var pr = ds.dataset.dsale.split('|'); openSales(pr[0], pr[1]); return; }
     var dk = e.target.closest('[data-dstock]');

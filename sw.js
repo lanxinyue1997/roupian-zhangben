@@ -1,37 +1,48 @@
 /*
  * sw.js —— 离线小管家
- * 第一次打开时，把页面文件存一份在手机里；之后没网也能从手机里直接打开。
- * 每次更新代码，把下面的版本号 +1，手机才会换成新版本。
+ * 第一次打开时，把页面文件存一份在手机里；之后打开都直接用手机里这份，没网、网慢也能马上打开。
+ * 每次更新代码，把下面的版本号 +1：手机在后台下好新版以后，页面底部会提示「有新版本了」，点「刷新」才换上。
  */
-var VERSION = 'zhangben-v21';
+var VERSION = 'zhangben-v22';
 var FILES = [
   './', './index.html', './style.css', './calc.js', './store.js', './icons.js', './cicons.js', './stall.js', './board.js', './app.js', './ledger.js', './life.js', './ai-core.js', './ai.js', './manifest.json',
   './icons/suitanji-180.png', './icons/suitanji-192.png', './icons/suitanji-512.png',
   './fonts/barlow-500.woff2', './fonts/barlow-600.woff2', './fonts/barlow-700.woff2'
 ];
 
+// 下载新版：绕开浏览器自己的缓存，保证存进来的每个文件都是同一个版本
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(FILES); }));
-  self.skipWaiting();
+  e.waitUntil(caches.open(VERSION).then(function (c) {
+    return c.addAll(FILES.map(function (u) { return new Request(u, { cache: 'reload' }); }));
+  }));
+  // 不马上接管：等页面说「可以换了」（用户点了刷新，或者页面本来就是新版）
 });
 
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
     return Promise.all(keys.filter(function (k) { return k !== VERSION; }).map(function (k) { return caches.delete(k); }));
-  }));
-  self.clients.claim();
+  }).then(function () { return self.clients.claim(); }));
 });
 
-// 有网：用最新的，顺便更新手机里的那份；没网：用手机里存的那份
+// 页面发来的话：'skip' = 换上新版；'version' = 问这一份是哪个版本
+self.addEventListener('message', function (e) {
+  if (e.data === 'skip') self.skipWaiting();
+  else if (e.data === 'version' && e.ports && e.ports[0]) e.ports[0].postMessage(VERSION);
+});
+
+// 先用手机里存的这份（打开快、没网也行）；存的没有，再上网拿，拿到了顺便存起来
 self.addEventListener('fetch', function (e) {
-  if (e.request.method !== 'GET') return;
-  e.respondWith(
-    fetch(e.request).then(function (res) {
-      var copy = res.clone();
-      caches.open(VERSION).then(function (c) { c.put(e.request, copy); });
-      return res;
-    }).catch(function () {
-      return caches.match(e.request, { ignoreSearch: true });
-    })
-  );
+  var req = e.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;   // AI 这类别家的网址不管
+  e.respondWith(caches.open(VERSION).then(function (c) {
+    return c.match(req, { ignoreSearch: true }).then(function (hit) {
+      if (hit) return hit;
+      return fetch(req).then(function (res) {
+        if (res && res.ok && res.type === 'basic') c.put(req, res.clone());
+        return res;
+      }).catch(function () {
+        return caches.match(req, { ignoreSearch: true }).then(function (old) { return old || Response.error(); });
+      });
+    });
+  }));
 });

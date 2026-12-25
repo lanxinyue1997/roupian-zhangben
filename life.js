@@ -492,7 +492,7 @@
             '<div class="li-main"><span class="li-t">' + esc(loan ? loanPhrase(r.cat, r.who) : c[1]) + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span>' +
             (loan ? '<span class="li-s">不计收支</span>' : '') + '</div>' +
             '<span class="amt' + (loan ? ' loan' : r.dir === 'in' ? ' up' : '') + '">' + (r.dir === 'in' ? '+' : '-') + C.fmt(r.amountFen) + '</span>' +
-            '<button class="x" data-ldel="' + r.id + '" aria-label="删除">' + ic('x', 18) + '</button></div>';
+            '<span class="chev">' + ic('down', 18) + '</span></div>';
         }).join('') + '</div>';
     });
     return { head: head, body: html };
@@ -552,7 +552,9 @@
     var html = '<div class="card"><div class="cal-top"><div class="card-title" style="margin:0">' + (k === 'out' ? '钱花在哪了' : '钱从哪来') + '</div>' +
       seg('data-lr', k, [['out', '支出'], ['in', '收入']]) + '</div>';
     if (!list.length) return html + '<div class="empty" style="padding:14px 0">' + (k === 'out' ? '这段时间没有支出' : '这段时间没有收入') + '</div></div>';
-    var max = list[0][1] || 1;
+    var max = list[0][1] || 1, c0 = findCat('life', k, list[0][0]);
+    html += '<div class="rk-h">' + esc(c0[1]) + (k === 'out' ? '花得最多' : '来得最多') + '：' + yuan(list[0][1]) +
+      '，占 <b class="hl">' + (total ? Math.round(list[0][1] * 100 / total) : 0) + '%</b></div>';
     return html + list.map(function (x) {
       var c = findCat('life', k, x[0]), pct = total ? Math.round(x[1] * 100 / total) : 0;
       return '<div class="rank-row">' + catBubble(c, 18) +
@@ -590,18 +592,6 @@
     if ((b = e.target.closest('[data-lr]'))) { L.rKind = b.dataset.lr; window.Ledger.render(); return; }
     if ((b = e.target.closest('[data-lbm]'))) { L.sel = Number(b.getAttribute('data-lbm')); window.Ledger.render(); return; }
     if ((b = e.target.closest('[data-lgo]'))) { L.mode = 'month'; L.month = b.dataset.lgo; window.Ledger.render(); window.scrollTo(0, 0); return; }
-    var x = e.target.closest('[data-ldel]');
-    if (x) {
-      var id = x.dataset.ldel;
-      var r = S.get().records.filter(function (q) { return q.id === id; })[0];
-      if (!r) return;
-      var c = findCat('life', r.dir === 'in' ? 'in' : 'out', r.cat);
-      var text = (C.isLoan(r) ? loanPhrase(r.cat, r.who) : c[1]) + (r.note ? '·' + r.note : '') + ' ' + yuan(r.amountFen);
-      S.remove(id);
-      window.Ledger.render();
-      A.toast('已删除 ' + text, 5000, { label: '撤销', fn: function () { S.restore(id); window.Ledger.render(); A.toast('已找回 ' + text); } });
-      return;
-    }
     var ed = e.target.closest('[data-ledit]');
     if (ed) { var rr = S.get().records.filter(function (q) { return q.id === ed.dataset.ledit && !q.deleted; })[0]; if (rr) edit(rr); }
   });

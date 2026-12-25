@@ -477,6 +477,69 @@
     }).join('');
   }
 
+  /**
+   * 今天的时间线：上面一排小柱子是每一小段时间卖了几份，下面的胶囊是每一趟（出摊到收摊），
+   * 竖虚线是早市 / 午市 / 晚市的分界。只画点「+1」时记下钟点的；补记的没有准确钟点，不画。
+   */
+  var HOUR = 3600000, HALF = 1800000, MIN = 60000;
+  function floorHour(ms) { var d = new Date(ms); d.setMinutes(0, 0, 0); return d.getTime(); }
+  function bounds() {
+    var p = st().periods;
+    if (!C.validPeriods(p)) p = C.DEFAULT_PERIODS;
+    return [['am', C.hm(p.am)], ['noon', C.hm(p.noon)], ['pm', C.hm(p.pm)]];
+  }
+  function timeline(trips, date) {
+    if (!trips.length) return '';
+    var nowTs = now(), t0 = Infinity, t1 = -Infinity;
+    var sales = recs().filter(function (r) { return !r.deleted && r.type === 'sale' && r.date === date && !r.noTime && (r.at || r.ts); });
+    trips.forEach(function (t) { t0 = Math.min(t0, t.startTs); t1 = Math.max(t1, t.endTs || nowTs); });
+    sales.forEach(function (r) { var x = r.at || r.ts; t0 = Math.min(t0, x); t1 = Math.max(t1, x); });
+    t0 = floorHour(t0);
+    t1 = floorHour(t1) === t1 ? t1 : floorHour(t1) + HOUR;
+    if (t1 - t0 < 3 * HOUR) t1 = t0 + 3 * HOUR;          // 至少画 3 个钟头，刚出摊时右边留着空
+    var span = t1 - t0;
+    function at(ms) { return Math.max(0, Math.min(100, (ms - t0) / span * 100)); }
+    function pc(x) { return x.toFixed(2) + '%'; }
+    // 每一小段卖了几份：刚出摊（4 小时以内）15 分钟一段，10 小时以内半小时一段，再长一小时一段
+    var BIN = span <= 4 * HOUR ? 15 * MIN : span <= 10 * HOUR ? HALF : HOUR;
+    var binName = BIN === HOUR ? '1 小时' : BIN === HALF ? '半小时' : '15 分钟';
+    var bins = [], n = Math.round(span / BIN), max = 0, maxI = -1;
+    for (var i = 0; i < n; i++) bins.push(0);
+    sales.forEach(function (r) { var k = Math.floor(((r.at || r.ts) - t0) / BIN); if (k >= 0 && k < n) bins[k] += r.qty || 0; });
+    bins.forEach(function (q, k) { if (q > max) { max = q; maxI = k; } });
+    var bars = bins.map(function (q, k) {
+      if (!q) return '';
+      return '<i' + (k === maxI ? ' class="top"' : '') + ' style="left:' + pc(k / n * 100) + ';width:' + pc(100 / n) + ';height:' + Math.max(8, Math.round(q / max * 100)) + '%"></i>';
+    }).join('');
+    var peak = max >= 2 ? '<b class="tl-max" style="left:' + pc((maxI + 0.5) / n * 100) + '">' + max + '</b>' : '';
+    // 早市 / 午市 / 晚市：第一段写在最左边，之后每个分界画一条竖虚线
+    var B = bounds(), marks = [], d0 = new Date(t0);
+    for (var dd = -1; dd <= 1; dd++) {
+      var ds = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + dd).getTime();
+      B.forEach(function (x) { var ms = ds + x[1] * 60000; if (ms > t0 + HALF / 2 && ms < t1 - HALF / 2) marks.push([ms, x[0]]); });
+    }
+    marks.sort(function (a, b) { return a[0] - b[0]; });
+    var pers = '<span class="tl-per" style="left:0">' + PERIOD_NAME[C.periodOf(t0, st().periods)] + '</span>' + marks.map(function (m) {
+      return '<i class="tl-line" style="left:' + pc(at(m[0])) + '"></i><span class="tl-per" style="left:' + pc(at(m[0])) + '">' + PERIOD_NAME[m[1]] + '</span>';
+    }).join('');
+    // 每一趟一条胶囊，正在出的那趟右端有个会闪的小点
+    var caps = trips.map(function (t) {
+      var a = at(t.startTs), e = at(t.endTs || nowTs), pn = placeName(t);
+      return '<span class="tl-trip' + (t.endTs ? '' : ' on') + '" style="left:' + pc(a) + ';width:' + pc(Math.max(1.5, e - a)) + '"><em>' + esc(pn) + '</em></span>';
+    }).join('');
+    // 钟点：6 小时以内每小时一个，12 小时以内隔一个，再长隔两个
+    var step = span <= 6 * HOUR ? HOUR : span <= 12 * HOUR ? 2 * HOUR : 3 * HOUR, ticks = '';
+    for (var tk = t0; tk <= t1; tk += step) {
+      var cls = tk === t0 ? ' first' : (tk + step > t1 ? ' last' : '');
+      ticks += '<span class="' + cls.trim() + '" style="left:' + pc(at(tk)) + '">' + new Date(tk).getHours() + '点</span>';
+    }
+    var label = '今天的时间线：' + trips.map(function (t, k) { return '第' + (k + 1) + '趟 ' + C.hhmm(t.startTs) + '到' + (t.endTs ? C.hhmm(t.endTs) : '现在'); }).join('，') +
+      (maxI >= 0 ? '；' + C.hhmm(t0 + maxI * BIN) + '起的' + binName + '卖得最多，' + max + ' 份' : '');
+    return '<div class="tl" role="img" aria-label="' + esc(label) + '"><div class="tl-plot">' + pers +
+      '<div class="tl-bars">' + bars + peak + '</div><div class="tl-track">' + caps + '</div></div>' +
+      '<div class="tl-axis">' + ticks + '</div></div>';
+  }
+
   // =====================================================
   //  今天没出摊
   // =====================================================
@@ -672,7 +735,7 @@
     PERIOD_NAME: PERIOD_NAME, PERIOD_ICON: PERIOD_ICON, REST_ICON: REST_ICON,
     current: current, stale: stale, bizDate: bizDate, worked: worked, placeName: placeName,
     renderBar: renderBar, askStale: askStale, openStart: openStart, closeCurrent: closeCurrent, showSummary: showSummary,
-    editTrip: editTrip, tripRows: tripRows, saleFields: saleFields, autoToast: autoToast,
+    editTrip: editTrip, tripRows: tripRows, timeline: timeline, saleFields: saleFields, autoToast: autoToast,
     whenChips: whenChips, bindWhen: bindWhen, whenText: whenText, periodTag: periodTag, openPeriod: openPeriod,
     restOn: restOn, restText: restText, openRest: openRest, unrest: unrest, stockInfo: stockInfo, saveEggs: saveEggs,
     shopHtml: shopHtml

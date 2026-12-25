@@ -24,6 +24,7 @@
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/>',
     moon: '<path d="M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z"/>',
     undo: '<path d="M9 7L4 12l5 5"/><path d="M4 12h11a5 5 0 0 1 0 10h-2"/>',
+    refresh: '<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8"/><path d="M4 3.5V8h4.5"/><path d="M4 13a8 8 0 0 0 14.6 4.5L20 16"/><path d="M20 20.5V16h-4.5"/>',
     stack: '<path d="M4 7h16M4 12h16M4 17h10"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     minus: '<path d="M5 12h14"/>',
@@ -120,6 +121,35 @@
       '</svg>';
   }
 
+  /**
+   * 目标碗：碗里的汤随着目标完成多少涨上来（level 0~1）。
+   * mood：'flat' 还没开张 / 'smile' 在涨 / 'happy' 装满了（冒热气、上面有肉片）
+   */
+  var bowlN = 0;
+  function bowl(level, mood, w) {
+    var width = w || 72, id = 'gb' + (++bowlN);
+    var lv = Math.max(0, Math.min(1, level || 0)), y = 66 - lv * 36;
+    var happy = mood === 'happy', flat = mood === 'flat';
+    // 汤面是一条小波浪，比碗宽出一截（左右晃的时候不露边）
+    var wave = 'M-16 ' + y.toFixed(1) + ' q5 -2.6 10 0' + new Array(12).join(' t10 0') + ' V70 H-16 z';
+    return '<svg class="gbowl' + (happy ? ' full' : '') + '" width="' + width + '" height="' + Math.round(width * 76 / 88) + '" viewBox="0 0 88 76" aria-hidden="true">' +
+      '<defs><clipPath id="' + id + '"><path d="M8 30h72a36 36 0 0 1-72 0z"/></clipPath>' +
+      '<linearGradient id="' + id + 's" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f9d27f"/><stop offset="1" stop-color="#eea040"/></linearGradient></defs>' +
+      (happy ? '<g class="steam" stroke="#e9b45c" stroke-width="3" fill="none" stroke-linecap="round"><path d="M30 16c0-5 4-5 4-10"/><path d="M44 14c0-5 4-5 4-10"/><path d="M58 16c0-5 4-5 4-10"/></g>' : '') +
+      '<ellipse cx="44" cy="30" rx="36" ry="8" fill="' + (happy ? '#f7d58e' : '#f3e7d6') + '"/>' +
+      (happy ? '<path d="M26 27c4-5 12-5 15 0-5 3-11 3-15 0zM46 26c5-4 12-3 14 1-5 3-10 3-14-1z" fill="#F08C7C"/><circle cx="36" cy="31" r="1.6" fill="#7DB35E"/><circle cx="52" cy="32" r="1.6" fill="#7DB35E"/><circle cx="44" cy="28" r="1.4" fill="#7DB35E"/>' : '') +
+      '<path d="M8 30h72a36 36 0 0 1-72 0z" fill="#fff"/>' +
+      (lv > 0 ? '<g clip-path="url(#' + id + ')"><path class="gb-soup" d="' + wave + '" fill="url(#' + id + 's)"/></g>' : '') +
+      '<path d="M8 30h72a36 36 0 0 1-72 0z" fill="none" stroke="#e7b85a" stroke-width="2"/>' +
+      '<path d="M8 30h72" stroke="#e7b85a" stroke-width="4" stroke-linecap="round"/>' +
+      '<circle cx="33" cy="44" r="3.2" fill="#9E211C"/><circle cx="55" cy="44" r="3.2" fill="#9E211C"/>' +
+      '<circle cx="34.2" cy="42.8" r="1" fill="#fff"/><circle cx="56.2" cy="42.8" r="1" fill="#fff"/>' +
+      (flat ? '<path d="M41 51h6" stroke="#9E211C" stroke-width="2.4" stroke-linecap="round"/>'
+        : '<path d="' + (happy ? 'M38 49c3 4.5 9 4.5 12 0' : 'M40 50c2.5 2.5 5.5 2.5 8 0') + '" stroke="#9E211C" stroke-width="2.4" fill="none" stroke-linecap="round"/>') +
+      (flat ? '' : '<ellipse cx="26" cy="50" rx="4" ry="2.4" fill="#F4A492"/><ellipse cx="62" cy="50" rx="4" ry="2.4" fill="#F4A492"/>') +
+      '</svg>';
+  }
+
   /** 把页面里所有 <i data-icon="xx"></i> 换成图标 */
   function fill(rootEl) {
     (rootEl || document).querySelectorAll('i[data-icon]').forEach(function (el) {
@@ -127,6 +157,6 @@
     });
   }
 
-  root.Icons = { svg: svg, forProduct: forProduct, mascot: mascot, fill: fill };
+  root.Icons = { svg: svg, forProduct: forProduct, mascot: mascot, bowl: bowl, fill: fill };
   if (typeof document !== 'undefined') fill();
 })(this);
