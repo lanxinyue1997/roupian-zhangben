@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f1e8dc">
+  <meta name="theme-color" content="#d93e32">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="随摊记">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>随摊记</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/suitanji-192.png">
@@ -15,46 +15,46 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
-    <h1 class="title" id="pageTitle"><img class="logo" src="icons/suitanji-192.png" alt="" width="32" height="32">随摊记</h1>
-    <div class="date" id="todayLabel"></div>
-  </header>
-
   <main>
     <!-- ========== 今日 ========== -->
     <section class="page" id="page-today">
-      <!-- 收摊后 / 很久没备份时的提醒（出摊中不出来） -->
-      <div class="banner" id="backupBanner" hidden></div>
+      <!-- 红色顶栏：随摊记 + 日期、出摊状态、今天赚了多少（+ 目标环、三个数）、说一句帮你记账 -->
+      <header class="head today-head">
+        <h1 class="brand" id="pageTitle"><img class="logo" src="icons/suitanji-192.png" alt="" width="30" height="30"><span class="brand-n">随摊记</span><span class="date" id="todayLabel"></span></h1>
+        <div id="stallBar"></div>
+        <div id="hero"></div>
+        <button type="button" class="ai-entry" id="aiEntry" aria-label="AI 记账：说一句话帮你记账"></button>
+      </header>
 
-      <!-- 1. 出摊状态：出摊中 · 地点 · 出摊多久 ·「收摊」；没出摊时是「开始出摊」 -->
-      <div id="stallBar"></div>
+      <!-- 叠在红顶上的白卡片 -->
+      <div class="pbody">
+        <!-- 收摊后 / 很久没备份时的提醒（出摊中不出来） -->
+        <div class="banner" id="backupBanner" hidden></div>
 
-      <!-- 1.5 AI 记账：说一句话就记上（ai.js） -->
-      <button type="button" class="ai-entry" id="aiEntry" aria-label="AI 记账：说一句话帮你记账"></button>
-
-      <!-- 2. 卖一份，点一下 + 3. 一次记好几份 / 直接登记营业额：同一个模块，框在一张卡片里 -->
-      <div class="card sell-card">
-        <div id="quickButtons"></div>
-        <div class="row2 sell-more">
-          <button class="btn btn-ghost" id="btnBatch"><i data-icon="stack"></i>一次记好几份</button>
-          <button class="btn btn-ghost" id="btnExtra"><i data-icon="pen"></i>直接登记营业额</button>
+        <!-- 卖货：点一下记一份；一次记好几份 / 直接登记营业额 -->
+        <div class="card sell-card">
+          <div id="quickButtons"></div>
+          <div class="row2 sell-more">
+            <button class="btn btn-soft" id="btnBatch"><i data-icon="stack"></i>一次记好几份</button>
+            <button class="btn btn-soft" id="btnExtra"><i data-icon="receipt"></i>直接登记营业额</button>
+          </div>
         </div>
-      </div>
 
-      <!-- 4. 今天卖的（最近 3 条，其余折叠） -->
-      <div class="card list-card" id="recordList"></div>
+        <!-- 今天卖的（最近 3 条，其余折叠；点一行能改时段、删掉） -->
+        <div class="card list-card" id="recordList"></div>
 
-      <!-- 5. 今日概况：赚了多少 + 各商品卖了多少 + 目标 + 今天出了几趟（出摊中收起成一行） -->
-      <div id="board"></div>
+        <!-- 卖了多少 + 目标 + 今天出了几趟 -->
+        <div id="board"></div>
 
-      <!-- 6. 收摊盘点（茶叶蛋这类，按趟填） -->
-      <div class="card" id="stockCard"></div>
+        <!-- 收摊盘点（茶叶蛋这类，按趟填） -->
+        <div class="card" id="stockCard"></div>
 
-      <!-- 7. 今天买东西 -->
-      <div class="card buy-card">
-        <div class="card-title"><i data-icon="cart"></i>今天买东西<small>点一下记一笔</small></div>
-        <div class="cats" id="purchaseButtons"></div>
-        <div class="list-card buy-list" id="purchaseList"></div>
+        <!-- 今天买东西 -->
+        <div class="card buy-card">
+          <div class="card-title">今天买东西<small>点图标记一笔</small></div>
+          <div class="cats" id="purchaseButtons"></div>
+          <div class="buy-list" id="purchaseList"></div>
+        </div>
       </div>
     </section>
 

@@ -456,37 +456,32 @@
   }
   var BAL_TIP = '结余 = 收入 − 支出。红色是有剩，绿色是花超了。借款、还款这些不算收入和支出，单独在「借钱还钱」里算。摆摊赚的钱在「经营账本」里看。';
 
-  function renderLedger(el, prefix) {
+  /** 账本页的「生活账本」：红顶里是按月/按年、月份，和这个月（这一年）花了多少；下面是排行、借还、每天的明细 */
+  function renderLedger(el, bookSeg, nag) {
     var td = A.today();
     if (!L.month) L.month = td.slice(0, 7);
     if (!L.year) L.year = td.slice(0, 4);
-    var first = firstLife(), html = prefix || '';
+    var first = firstLife();
     var top;
     if (L.mode === 'month') {
       top = navBtns('data-lm', L.month.slice(0, 4) + '年' + Number(L.month.slice(5)) + '月', L.month > first.slice(0, 7), L.month < td.slice(0, 7));
     } else {
       top = navBtns('data-ly', L.year + '年', L.year > first.slice(0, 4), L.year < td.slice(0, 4));
     }
-    html += '<div class="cal-top life-top">' + seg('data-lmode', L.mode, [['month', '按月'], ['year', '按年']]) + top + '</div>';
-    html += L.mode === 'month' ? monthView(td) : yearView(td);
-    el.innerHTML = html;
+    var v = L.mode === 'month' ? monthView(td) : yearView(td);
+    el.innerHTML = A.pageHead('账本', bookSeg, '<div class="cal-top life-top">' + seg('data-lmode', L.mode, [['month', '按月'], ['year', '按年']]) + top + '</div>' + v.head) +
+      '<div class="pbody">' + (nag || '') + v.body + '</div>';
   }
 
   function monthView(td) {
     var ym = L.month, cells = C.monthCells(ym), mnum = Number(ym.slice(5));
     var R = C.summarizeLife(S.get().records, cells.from, cells.to);
-    var html = '<div class="hero-card">' +
-      '<div class="hero-lbl">' + mnum + '月支出</div>' +
-      '<div class="hero-num"><small>¥</small>' + C.fmt(R.outFen) + '</div>' +
-      '<div class="hero-sub">生活开销，不算摆摊进货</div></div>' +
-      '<div class="card"><div class="kv">' +
-      '<div><span>收入</span><b>' + yuan(R.inFen) + '</b></div>' +
-      '<div><span>结余' + A.tip(BAL_TIP) + '</span><b class="' + (R.balanceFen >= 0 ? 'up' : 'down') + '">' + yuan(R.balanceFen) + '</b></div>' +
-      '</div></div>';
+    var head = A.heroBlock({ label: mnum + '月支出', fen: R.outFen, sub: '生活开销，不算摆摊进货' }) +
+      A.statsBlock([['收入', A.moneyB(R.inFen)], ['结余' + A.tip(BAL_TIP), A.moneyB(R.balanceFen)]]);
     if (!R.days.length) {
-      return html + '<div class="card empty">' + A.mascot(88) + '<p>这个月还没记生活账。<br>点下面中间的「+」记一笔。</p></div>' + loanCard();
+      return { head: head, body: '<div class="card empty">' + A.mascot(88) + '<p>这个月还没记生活账。<br>点下面中间的「+」记一笔。</p></div>' + loanCard() };
     }
-    html += rankCard(R.byCat, R.outFen, R.inFen);
+    var html = rankCard(R.byCat, R.outFen, R.inFen);
     html += loanCard();
     R.days.forEach(function (d) {
       html += '<div class="card life-day"><div class="ld-head"><span>' + dayHead(d.date) + '</span><span class="ld-sum">' +
@@ -500,25 +495,20 @@
             '<button class="x" data-ldel="' + r.id + '" aria-label="删除">' + ic('x', 18) + '</button></div>';
         }).join('') + '</div>';
     });
-    return html;
+    return { head: head, body: html };
   }
 
   function yearView(td) {
     var y = L.year, Y = C.summarizeLifeYear(S.get().records, y, td);
     var isThis = y === td.slice(0, 4);
     var avgRule = Y.monthsCounted ? '平均每月 = 全年加起来 ÷ ' + Y.monthsCounted + ' 个月（从这一年第一次记账的月份算到' + (isThis ? '这个月' : '12 月') + '）。' : '';
-    var html = '<div class="hero-card">' +
-      '<div class="hero-lbl">' + y + '年支出</div>' +
-      '<div class="hero-num"><small>¥</small>' + C.fmt(Y.outFen) + '</div>' +
-      '<div class="hero-sub">' + (Y.monthsCounted ? '平均每月 ' + yuan(Y.avgOutFen) : '这一年还没记生活账') + '</div></div>' +
-      '<div class="card"><div class="kv">' +
-      '<div><span>收入</span><b>' + yuan(Y.inFen) + '</b></div>' +
-      '<div><span>结余' + A.tip(BAL_TIP) + '</span><b class="' + (Y.balanceFen >= 0 ? 'up' : 'down') + '">' + yuan(Y.balanceFen) + '</b></div>' +
-      '</div><div class="kv">' +
+    var head = A.heroBlock({ label: y + '年支出', fen: Y.outFen, sub: Y.monthsCounted ? '平均每月 ' + yuan(Y.avgOutFen) : '这一年还没记生活账' }) +
+      A.statsBlock([['收入', A.moneyB(Y.inFen)], ['结余' + A.tip(BAL_TIP), A.moneyB(Y.balanceFen)]]);
+    if (!Y.monthsCounted) return { head: head, body: '<div class="card empty">' + A.mascot(88) + '<p>' + y + '年还没有生活账。</p></div>' + loanCard() };
+    var html = '<div class="card"><div class="kv">' +
       '<div><span>月均收入</span><b>' + yuan(Y.avgInFen) + '</b></div>' +
       '<div><span>月均结余' + (avgRule ? A.tip(avgRule) : '') + '</span><b class="' + (Y.avgBalanceFen >= 0 ? 'up' : 'down') + '">' + yuan(Y.avgBalanceFen) + '</b></div>' +
       '</div></div>';
-    if (!Y.monthsCounted) return html + '<div class="card empty">' + A.mascot(88) + '<p>' + y + '年还没有生活账。</p></div>' + loanCard();
 
     // 每月趋势
     var vals = Y.months.map(function (m) { return L.tKind === 'out' ? m.outFen : L.tKind === 'in' ? m.inFen : m.inFen - m.outFen; });
@@ -532,7 +522,7 @@
       '<button class="link-btn" data-lgo="' + y + '-' + pad(sel + 1) + '">看这个月明细 ›</button></div></div>';
     html += rankCard(Y.byCat, Y.outFen, Y.inFen);
     html += loanCard();
-    return html;
+    return { head: head, body: html };
   }
 
   /** 12 个月的柱状图（经营账本也用它）。kind：out 支出（棕色）/ in 收入（红）/ bal、profit 正红负绿 */

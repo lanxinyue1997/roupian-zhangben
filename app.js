@@ -8,7 +8,7 @@
   S.load();
 
   // 版本号：和 sw.js 里的 VERSION 一起改（calc.test.js 会检查两边一致）
-  var VERSION = 'v20';
+  var VERSION = 'v21';
   // 出错时记下来（跟着备份文件一起导出），家里人说“坏了”时能查到是哪里
   function logErr(msg, where) {
     S.logError({ ts: Date.now(), ver: VERSION, msg: String(msg || '').slice(0, 300), where: String(where || '').slice(0, 200), page: (state && state.page) || '' });
@@ -41,8 +41,6 @@
   var state = {
     page: 'today',
     lastGoalReached: null,
-    boardOpen: null,       // 今日概况展开没有（null = 自动：出摊中收起，没出摊展开）
-    boardFor: null,        // 上面那个是在“出摊中 / 没出摊”哪种情况下点的
     openSales: false,      // “今天卖的”有没有展开
     openBuys: false,       // “今天买的”有没有展开
     openProd: null,        // 经营中台里展开的是哪个商品
@@ -255,12 +253,43 @@
     // 分两行写，免得手机上把“存一份”这种词拆开
     var text = evening ? '收摊了？<br>把今天的账存一份' : (d === null ? '账本还没备份过，<br>存一份更安心' : '已经 ' + d + ' 天没备份了，<br>存一份更安心');
     box.hidden = false;
-    box.innerHTML = I.svg('save', 22) + '<span>' + text + '</span>' +
+    box.innerHTML = '<span class="bn-ic">' + I.svg('save', 22) + '</span><span>' + text + '</span>' +
       '<button class="btn btn-red" id="bannerSave">存一份</button>' +
       '<button class="x" id="bannerOff" aria-label="今天不再提醒">' + I.svg('x', 16) + '</button>';
     $('bannerSave').onclick = doExport;
     $('bannerOff').onclick = function () { state.bannerOff = td; renderBanner(); };
   }
+
+  /** 顶栏大数字：¥95.50 → 整数大、角分小一号 */
+  function bigMoney(fen) {
+    var a = Math.abs(Math.round(fen)), y = Math.floor(a / 100), c = a % 100;
+    return '<small>¥</small>' + y + (c ? '<em>.' + (c < 10 ? '0' + c : c) + '</em>' : '');
+  }
+  /** 目标环：底圈半透明，进度金色 */
+  function ring(ratio, size, stroke, empty) {
+    var h = size / 2, r = (size - stroke) / 2, len = 2 * Math.PI * r, f = Math.max(0, Math.min(1, ratio || 0));
+    var base = '<circle cx="' + h + '" cy="' + h + '" r="' + r + '" fill="none" stroke="rgba(255,255,255,' + (empty ? '.55' : '.22') + ')" stroke-width="' + (empty ? 2 : stroke) + '"' + (empty ? ' stroke-dasharray="4 5"' : '') + '/>';
+    var bar = f > 0 ? '<circle cx="' + h + '" cy="' + h + '" r="' + r + '" fill="none" stroke="#ffc94d" stroke-width="' + stroke + '" stroke-linecap="round" stroke-dasharray="' + (len * f).toFixed(1) + ' ' + len.toFixed(1) + '" transform="rotate(-90 ' + h + ' ' + h + ')"/>' : '';
+    return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '" aria-hidden="true">' + base + bar + '</svg>';
+  }
+
+  /** 每一页顶上的红色顶栏：标题（右边可以放切换）+ 里面的内容 */
+  function pageHead(title, right, inner) {
+    return '<header class="head"><div class="brand"><h1 class="brand-n">' + title + '</h1>' +
+      (right ? '<div class="brand-r">' + right + '</div>' : '') + '</div>' + (inner || '') + '</header>';
+  }
+  /** 顶栏里的大数字：o.label 小字、o.fen 金额（显示绝对值）、o.sub 下面一行、o.side 右边（目标环） */
+  function heroBlock(o) {
+    return '<div class="hero"><div class="h-l"><div class="h-lbl">' + o.label + '</div>' +
+      '<div class="h-num">' + bigMoney(o.fen) + '</div>' + (o.sub ? '<div class="h-sub">' + o.sub + '</div>' : '') + '</div>' + (o.side || '') + '</div>';
+  }
+  /** 顶栏里的一排小数：[[名字, 数], ...] */
+  function statsBlock(items) {
+    return '<div class="h-stats' + (items.length === 2 ? ' two' : '') + '">' + items.map(function (x) {
+      return '<div><small>' + x[0] + '</small><b>' + x[1] + '</b>' + (x[2] || '') + '</div>';
+    }).join('') + '</div>';
+  }
+  function moneyB(fen) { return (fen < 0 ? '−' : '') + '<i>¥</i>' + C.fmt(Math.abs(fen)); }
 
   function renderBoard(day, ci) {
     var st = settings();
@@ -269,6 +298,8 @@
     var spent = est ? day.fixedFen + day.estCostFen : day.purchaseFen + day.fixedFen;
     var mu = mainUnit();
     var loss = p.profitFen < 0;
+    var g = p.goal;
+    var justReached = g && g.reached && state.lastGoalReached === false;
 
     // 估算时的说明（点小感叹号看）
     var estTip = '';
@@ -279,36 +310,52 @@
       estTip = '<span class="tag-est">估</span>' + tip(why);
     }
 
-    // 红色大卡：今天赚了多少
-    var html = '<div class="hero-card">' + I.mascot(84) +
-      '<div class="hero-lbl">' + (loss ? '今天暂时亏' : '今天赚了') + (est ? estTip : '') + '</div>' +
-      '<div class="hero-num"><small>¥</small>' + C.fmt(Math.abs(p.profitFen)) + '</div>' +
-      '<div class="hero-two">' +
-      '<div><span>收回来</span><b>' + yuan(day.revenueFen) + '</b></div>' +
-      '<div><span>花出去' + (est ? '<span class="tag-est">估</span>' : '') + '</span><b>' + yuan(spent) + '</b></div>' +
-      '</div></div>';
+    // ===== 红顶：今天赚了多少 + 目标环 + 三个数 =====
+    var ringHtml;
+    if (!g) {
+      ringHtml = '<button type="button" class="h-ring none" data-goal="1" aria-label="还没设今天的目标，点一下设一个">' + ring(0, 80, 7, true) +
+        '<span class="r-in">' + I.svg('target', 22) + '<small>设目标</small></span></button>';
+    } else if (g.reached) {
+      ringHtml = '<button type="button" class="h-ring done" data-goal="1" aria-label="今天的目标达成了，点一下改目标">' + ring(1, 80, 7) +
+        '<span class="r-in"><b>达成</b><small>目标</small></span></button>';
+    } else {
+      var pc = Math.min(99, Math.round(g.ratio * 100));
+      ringHtml = '<button type="button" class="h-ring" data-goal="1" aria-label="今天目标完成 ' + pc + '%，点一下改目标">' + ring(g.ratio, 80, 7) +
+        '<span class="r-in"><b>' + pc + '<small>%</small></b><small>目标</small></span></button>';
+    }
+    var hourly = p.profitFen > 0 && day.hours >= 0.5;
+    var third = hourly
+      ? '<small>时薪' + (est ? '约' : '') + '</small><b><i>¥</i>' + C.fmt(Math.round(p.profitFen / day.hours)) + '</b>'
+      : '<small>卖了</small><b>' + day.totalItems + '<i class="u">份</i></b>';
+    $('hero').innerHTML = '<div class="hero"><div class="h-l">' +
+      '<div class="h-lbl">' + (loss ? '今天暂时亏' : '今天赚了') + estTip + '</div>' +
+      '<div class="h-num">' + bigMoney(p.profitFen) + '</div></div>' + ringHtml + '</div>' +
+      '<div class="h-stats">' +
+      '<div><small>收回来</small><b><i>¥</i>' + C.fmt(day.revenueFen) + '</b></div>' +
+      '<div><small>花出去' + (est ? '<span class="tag-est s">估</span>' : '') + '</small><b><i>¥</i>' + C.fmt(spent) + '</b></div>' +
+      '<div>' + third + '</div></div>';
 
-    // 每个商品卖了多少
-    var chips = [], seen = {};
+    // ===== 卖了多少：每个商品一条横条 =====
+    var rows = [], seen = {};
     st.products.forEach(function (pr) {
       seen[pr.id] = true;
       var x = day.byProduct[pr.id];
-      chips.push({ name: pr.name, qty: x ? x.qty : 0, unit: pr.unit || '份' });
+      rows.push({ name: pr.name, qty: x ? x.qty : 0, unit: pr.unit || '份' });
     });
     Object.keys(day.byProduct).forEach(function (id) {
-      if (!seen[id]) chips.push({ name: day.byProduct[id].name, qty: day.byProduct[id].qty, unit: '份' });
+      if (!seen[id]) rows.push({ name: day.byProduct[id].name, qty: day.byProduct[id].qty, unit: '份' });
     });
-    html += '<div class="pchips">' + chips.map(function (c) {
-      return '<div class="pchip"><div class="ci">' + I.cat(I.forProduct(c.name), 32) + '</div>' +
-        '<div class="pq">' + c.qty + '<small>' + esc(c.unit) + '</small></div><div class="pn">' + esc(c.name) + '</div></div>';
-    }).join('') +
-      (chips.length > 1 ? '<div class="pchip total"><div class="ci tot" aria-hidden="true">共</div>' +
-        '<div class="pq">' + day.totalItems + '<small>份</small></div><div class="pn">合计</div></div>' : '') +
-      '</div>';
+    var max = rows.reduce(function (m, r) { return Math.max(m, r.qty); }, 0) || 1;
+    var html = '<div class="card sum-card"><div class="card-title">卖了多少' +
+      (rows.length > 1 ? '<small>共 <b>' + day.totalItems + '</b> 份</small>' : '') + '</div>' +
+      '<div class="pbars">' + rows.map(function (r) {
+        return '<div class="pb"><span class="pb-ic">' + I.cat(I.forProduct(r.name), 26) + '</span>' +
+          '<span class="pb-n">' + esc(r.name) + '</span>' +
+          '<span class="pb-bar"><i style="width:' + Math.round(r.qty / max * 100) + '%"></i></span>' +
+          '<span class="pb-q">' + r.qty + '<small>' + esc(r.unit) + '</small></span></div>';
+      }).join('') + '</div>';
 
     // 目标（整块可以点，点了改目标）
-    var g = p.goal;
-    var justReached = g && g.reached && state.lastGoalReached === false;
     if (!g) {
       html += '<button class="goal-box empty-goal" data-goal="1">' + I.svg('flag', 22) + '设个今天的目标，看着更有劲</button>';
     } else {
@@ -327,38 +374,24 @@
         var left = g.type === 'bowls'
           ? '还差<b>' + g.bowlsLeft + '</b>' + esc(mu)
           : '还差<b>' + yuan(g.gapFen) + '</b>' + (g.bowlsLeft === null ? '' : '，约 ' + g.bowlsLeft + ' ' + esc(mu));
-        var pct = Math.round(g.ratio * 100);
         html += '<button class="goal-box" data-goal="1">' + head +
           '<div class="goal-left">' + left + '</div>' +
-          '<div class="goal-bar"><i style="width:' + pct + '%"></i></div>' +
-          '<div class="goal-pct"><span>完成 ' + pct + '%</span><span>' +
-          (g.type === 'bowls' ? '已卖 ' + g.done + ' ' + esc(mu) : '已赚 ' + yuan(Math.max(0, p.profitFen))) + '</span></div></button>';
+          '<div class="goal-bar"><i style="width:' + Math.round(g.ratio * 100) + '%"></i></div></button>';
       }
     }
+    html += '</div>';
+
     // 今天出了哪几趟（点了能改时间、地点）+ 出摊时长和时薪
     if (day.trips.length) {
       // 不到 1 小时写“共 20 分”；不到半小时不算时薪（刚出摊几分钟，除出来的数没意义）
       var mins = day.trips.reduce(function (n, t) { return n + C.tripMinutes(t, Date.now()); }, 0);
       var hrs = day.hours > 0 ? '共 ' + (day.hours < 1 ? Math.round(mins) + ' 分钟' : day.hours + ' 小时') +
-        (p.profitFen > 0 && day.hours >= 0.5 ? ' · 时薪' + (est ? '约 ' : ' ') + '<b>' + yuan(Math.round(p.profitFen / day.hours)) + '</b>' : '') : '';
-      html += '<div class="card trips-card"><div class="card-title">' + I.svg('clock', 20) + '今天出摊' +
+        (hourly ? ' · 时薪' + (est ? '约 ' : ' ') + '<b>' + yuan(Math.round(p.profitFen / day.hours)) + '</b>' : '') : '';
+      html += '<div class="card trips-card"><div class="card-title">今天出摊' +
         tip('点「开始出摊」「收摊」自动记时间，出摊时长 = 每一趟的收摊时间 − 出摊时间，加起来。时薪 = 今天赚的 ÷ 出摊时长。点某一趟可以改时间和地点。') +
         '<small>' + hrs + '</small></div>' + St.tripRows(day.trips) + '</div>';
     }
-
-    // 今日概况：出摊中默认收起成一行，让卖货按钮留在第一屏；没出摊时默认展开
-    var onTrip = !!St.current();
-    if (state.boardFor !== onTrip) { state.boardOpen = null; state.boardFor = onTrip; }
-    var open = state.boardOpen === null ? !onTrip : state.boardOpen;
-    // 收起时也是一张红卡：左边大字“今天赚了多少”，右边卖了几碗、目标进度
-    var mini = '<span class="bh-main"><span class="bh-lbl">' + (loss ? '今天暂时亏' : '今天赚了') + (est ? '<span class="tag-est">估</span>' : '') + '</span>' +
-      '<b class="bh-num">' + yuan(Math.abs(p.profitFen)) + '</b></span>' +
-      '<span class="bh-side"><span>已卖 <b>' + day.mainBowls + '</b> ' + esc(mu) + '</span>' +
-      (g ? '<span>' + (g.reached ? '目标达成' : '目标完成 ' + Math.round(g.ratio * 100) + '%') + '</span>' +
-        '<i class="bh-bar"><i style="width:' + Math.round(g.ratio * 100) + '%"></i></i>' : '') + '</span>';
-    $('board').innerHTML = '<button type="button" class="board-head' + (open ? ' open' : ' mini') + '" data-board="1" aria-expanded="' + open + '" aria-label="今日概况，点一下' + (open ? '收起' : '展开') + '">' +
-      (open ? '<span class="bh-t">今日概况</span>' : mini) + I.svg('down', 20) + '</button>' +
-      (open ? '<div class="board-body">' + html + '</div>' : '');
+    $('board').innerHTML = html;
 
     // 庆祝：从“没达成”变成“达成”的那一刻
     if (justReached) { confetti(); buzz(); }
@@ -366,13 +399,10 @@
   }
 
   // ----- 改目标 -----
+  $('hero').addEventListener('click', function (e) {
+    if (e.target.closest('[data-goal]')) openGoalSheet();
+  });
   $('board').addEventListener('click', function (e) {
-    if (e.target.closest('[data-board]')) {
-      var onTrip = !!St.current();
-      var open = state.boardOpen === null ? !onTrip : state.boardOpen;
-      state.boardOpen = !open; state.boardFor = onTrip;
-      renderToday(); return;
-    }
     var tr = e.target.closest('[data-trip]');
     if (tr) { St.editTrip(tr.dataset.trip); return; }
     if (e.target.closest('[data-goal]')) openGoalSheet();
@@ -463,16 +493,18 @@
   }
 
 
-  /** 卖货方块：上面是规格图标和名字，下面是 +1 和已卖几份。碗按价格从便宜到贵画小、中、大 */
-  function skuTile(p, s, day, rank, n) {
+  /** 卖货方块：左上图标、右上已卖几份、名字、价格和红色圆「+」。整块都能点。碗按价格从便宜到贵画小、中、大 */
+  function skuTile(p, s, day, rank, n, lastSku) {
     var sold = day.bySku[s.id] ? day.bySku[s.id].qty : 0;
     var multi = p.skus.length > 1;
     var nm = multi && s.name && s.name !== '默认' ? s.name : p.name;
-    var icon = prodIcon(p.name, rank, n), size = 34;
-    return '<button class="sku-tile" data-sku="' + s.id + '" aria-label="卖出 1 ' + esc(p.unit || '份') + esc(nm) + '，已卖 ' + sold + '">' +
-      '<span class="st-top"><span class="st-ic">' + I.cat(icon, size) + '</span><span class="st-n' + (nm.length >= 3 ? ' long' : '') + '">' + esc(nm) + '</span></span>' +
-      '<span class="st-plus">+1</span>' +
-      '<span class="st-cnt"><span class="st-price">' + yuan(s.priceFen) + '</span><span>已卖 <b>' + sold + '</b></span></span></button>';
+    var icon = prodIcon(p.name, rank, n);
+    return '<button class="sku-tile' + (s.id === lastSku ? ' last' : '') + '" data-sku="' + s.id + '" aria-label="卖出 1 ' + esc(p.unit || '份') + esc(nm) + '，' + yuan(s.priceFen) + '，已卖 ' + sold + '">' +
+      '<span class="st-top"><span class="st-ic">' + I.cat(icon, 40) + '</span>' +
+      '<span class="st-cnt' + (sold ? '' : ' zero') + '"><small>已卖</small><b>' + sold + '</b></span></span>' +
+      '<span class="st-n' + (nm.length >= 4 ? ' long' : '') + '">' + esc(nm) + '</span>' +
+      '<span class="st-row"><span class="st-price"><small>¥</small>' + C.fmt(s.priceFen) + '</span>' +
+      '<span class="st-plus" aria-hidden="true">' + I.svg('plus', 18, 2.6) + '</span></span></button>';
   }
   function renderQuick(day) {
     var groups = [], singles = [];
@@ -480,20 +512,24 @@
       if (p.mode !== 'sell' || !p.skus.length) return;
       if (p.skus.length > 1) groups.push(p); else singles.push(p);
     });
+    var head = '<div class="sell-head"><span>卖货</span><small>点一下记一份</small>' +
+      '<button class="gear" id="btnPrices" aria-label="设置单价">' + I.svg('gear', 20) + '</button></div>';
     if (!groups.length && !singles.length) {
-      $('quickButtons').innerHTML = '<div class="empty">还没有“现卖现记”的商品，去「店铺」添加。</div>'; return;
+      $('quickButtons').innerHTML = '<div class="sell-head"><span>卖货</span></div>' +
+        '<button type="button" class="sell-empty" id="btnAddProd"><span class="se-ic">' + I.svg('plus', 24) + '</span>点击添加销售商品</button>';
+      return;
     }
-    var html = '<div class="sell-head"><span>卖一份，点一下</span>' +
-      '<button class="gear" id="btnPrices" aria-label="设置单价">' + I.svg('gear', 22) + '</button></div>';
+    var jr = justRec(), lastSku = jr && !jr.deleted ? jr.skuId : null;
+    var html = head;
     groups.forEach(function (p) {
       var order = p.skus.slice().sort(function (a, b) { return a.priceFen - b.priceFen; });
-      html += '<div class="prod-row"><div class="prod-name">' + esc(p.name) + '</div><div class="sku-grid">' +
-        p.skus.map(function (s) { return skuTile(p, s, day, order.indexOf(s), p.skus.length); }).join('') + '</div></div>';
+      html += '<div class="prod-row">' + (groups.length + (singles.length ? 1 : 0) > 1 ? '<div class="prod-name">' + esc(p.name) + '</div>' : '') + '<div class="sku-grid">' +
+        p.skus.map(function (s) { return skuTile(p, s, day, order.indexOf(s), p.skus.length, lastSku); }).join('') + '</div></div>';
     });
     // 只有一种规格的商品（小笼包、豆浆…）放在一排，不再单独写商品名
     if (singles.length) {
       html += '<div class="prod-row"><div class="sku-grid">' +
-        singles.map(function (p) { return skuTile(p, p.skus[0], day, 0, 1); }).join('') + '</div></div>';
+        singles.map(function (p) { return skuTile(p, p.skus[0], day, 0, 1, lastSku); }).join('') + '</div></div>';
     }
     html += justHtml();
     $('quickButtons').innerHTML = html;
@@ -544,15 +580,20 @@
    */
   // 刚点的那一份：卖货按钮下面一直留着，点错了随时撤销（不用赶在提示消失前点）
   var justId = null;
-  function justHtml() {
+  function justRec() {
     var r = justId && S.get().records.filter(function (x) { return x.id === justId; })[0];
-    if (!r || r.date !== bizToday()) return '';
+    return r && r.date === bizToday() ? r : null;
+  }
+  function justHtml() {
+    var r = justRec();
+    if (!r) return '';
     var f = C.findSku(settings(), r.skuId);
     var nm = r.skuName && r.skuName !== '默认' ? r.skuName : r.productName;
     var what = nm + ' ' + r.qty + ' ' + (f ? f.product.unit || '份' : '份');
     return r.deleted
-      ? '<div class="just gone"><span>已撤销：' + esc(what) + '</span><button type="button" data-justredo="1">找回来</button></div>'
-      : '<div class="just"><span>刚记的：' + esc(what) + ' <b>+' + yuan(r.priceFen * r.qty) + '</b></span><button type="button" data-justundo="1">' + I.svg('undo', 18) + '撤销</button></div>';
+      ? '<div class="just gone"><span class="j-dot"></span><span class="j-t">已撤销 <b>' + esc(what) + '</b></span><button type="button" data-justredo="1">找回来</button></div>'
+      : '<div class="just"><span class="j-dot"></span><span class="j-t">刚记 <b>' + esc(what) + '</b></span><span class="j-a">+' + yuan(r.priceFen * r.qty) + '</span>' +
+        '<button type="button" data-justundo="1">' + I.svg('undo', 16) + '撤销</button></div>';
   }
   function addSale(product, sku, qty, when, kind) {
     var f = St.saleFields(when, kind);
@@ -570,6 +611,7 @@
 
   $('quickButtons').addEventListener('click', function (e) {
     if (e.target.closest('#btnPrices')) { openPriceSheet(); return; }
+    if (e.target.closest('#btnAddProd')) { show('shop'); return; }
     if (e.target.closest('[data-justundo]')) { S.remove(justId); hideToast(); renderToday(); return; }
     if (e.target.closest('[data-justredo]')) { S.restore(justId); renderToday(); return; }
     var b = e.target.closest('.sku-tile'); if (!b) return;
@@ -699,7 +741,7 @@
     if (!list.length || !t) { card.hidden = true; return; }   // 还没出摊：开始出摊时就能填带了几个
     card.hidden = false;
     var no = C.tripsOn(S.get().records, t.date).map(function (x) { return x.id; }).indexOf(t.id) + 1;
-    var html = '<div class="card-title">' + I.svg('egg', 20) + '收摊盘点' +
+    var html = '<div class="card-title">收摊盘点' +
       tip('出摊时填带了几个，收摊时填剩几个，自动算卖了多少。每一趟分开填。') + (tt.n > 1 ? '<small>第 ' + no + ' 趟</small>' : '') + '</div>';
     list.forEach(function (x) {
       var r = S.getTripStock(t.id, x.sku.id);
@@ -707,14 +749,16 @@
       var noLeft = !r || r.left === null || r.left === undefined;
       var left = noLeft ? '' : r.left;
       var sold = r ? C.stockSold(r) : 0, u = x.product.unit || '个';
-      html += '<div class="stock-row"><b>' + esc(label(x.product, x.sku)) + '</b> <span class="muted">' + yuan(x.sku.priceFen) + '/' + esc(u) + '</span>' +
+      var res = brought && noLeft ? '<small>收摊填剩几' + esc(u) + '</small>'
+        : (brought || !noLeft ? '卖了 <b>' + sold + '</b> ' + esc(u) + '<br>' + yuan(sold * x.sku.priceFen) : '');
+      if (r && !noLeft && r.left > r.brought) res += '<span class="warn">剩下的比带的还多？</span>';
+      html += '<div class="stock-row"><div class="stk-h"><span class="stk-ic">' + I.cat(I.forProduct(x.product.name), 30) + '</span>' +
+        '<span class="stk-t"><b>' + esc(label(x.product, x.sku)) + '</b><small>' + yuan(x.sku.priceFen) + ' / ' + esc(u) + '</small></span>' +
+        '<span class="stk-res">' + res + '</span></div>' +
         '<div class="stock-inputs">' +
-        '<div><label for="sb_' + x.sku.id + '">带了几' + esc(u) + '</label><input id="sb_' + x.sku.id + '" inputmode="numeric" data-stock="' + x.sku.id + '" data-f="brought" value="' + brought + '"></div>' +
-        '<div><label for="sl_' + x.sku.id + '">剩下几' + esc(u) + '</label><input id="sl_' + x.sku.id + '" inputmode="numeric" data-stock="' + x.sku.id + '" data-f="left" value="' + left + '"></div>' +
-        '</div><div style="margin-top:6px">' +
-        (brought && noLeft ? '<span class="muted">收摊时填剩几' + esc(u) + '，就算出卖了多少</span>'
-          : '卖了 <b>' + sold + '</b> ' + esc(u) + ' = <b>' + yuan(sold * x.sku.priceFen) + '</b>') +
-        (r && !noLeft && r.left > r.brought ? ' <span style="color:var(--red)">剩下的比带的还多？检查一下</span>' : '') + '</div></div>';
+        '<label class="stk-f"><span>带了几' + esc(u) + '</span><input id="sb_' + x.sku.id + '" inputmode="numeric" data-stock="' + x.sku.id + '" data-f="brought" value="' + brought + '" placeholder="填"></label>' +
+        '<label class="stk-f"><span>剩下几' + esc(u) + '</span><input id="sl_' + x.sku.id + '" inputmode="numeric" data-stock="' + x.sku.id + '" data-f="left" value="' + left + '" placeholder="填"></label>' +
+        '</div></div>';
     });
     card.innerHTML = html;
   }
@@ -874,7 +918,7 @@
     return catName(r.category) + (r.note ? '·' + r.note : '');
   }
 
-  // 列表：最近 3 条直接显示，其余的折叠起来，点小三角展开/收起
+  // 列表：最近 3 条直接显示，其余的折叠起来，点一下展开/收起
   var FOLD_AT = 3;
   function foldList(items, open, key) {
     var shown = open ? items : items.slice(0, FOLD_AT);
@@ -882,26 +926,28 @@
     var html = shown.join('');
     if (rest > 0) {
       html += '<button class="fold' + (open ? ' open' : '') + '" data-fold="' + key + '">' +
-        (open ? '收起' : '还有 ' + rest + ' 条') + I.svg('down', 18) + '</button>';
+        (open ? '收起' : '查看全部 ' + items.length + ' 笔') + I.svg('down', 16) + '</button>';
     }
     return html;
   }
-  function delBtn(id) { return '<button class="x" data-del="' + id + '" aria-label="删除">' + I.svg('x', 18) + '</button>'; }
+  function liIcon(icon) { return '<span class="li-ic">' + I.cat(icon, 30) + '</span>'; }
 
   function renderPurchases() {
     var list = S.get().records.filter(function (r) { return !r.deleted && r.type === 'purchase' && r.date === bizToday(); }).reverse();
     var box = $('purchaseList');
-    if (!list.length) { box.innerHTML = '<div class="empty" style="padding:14px 0">今天还没记。买了肉、粉这些，点上面的图标记一笔。</div>'; return; }
+    if (!list.length) { box.innerHTML = '<div class="empty">买了肉、粉这些，点上面的图标记一笔</div>'; return; }
     var total = 0, once = 0;
     var items = list.map(function (r) {
       if (r.oneTime) once += r.amountFen; else total += r.amountFen;
-      return '<div class="list-item"><div class="li-main"><span class="li-t">' + esc(purchaseText(r)) +
+      var c = buyCat(r.category);
+      return '<button type="button" class="list-item tap" data-buy="' + r.id + '" aria-label="' + esc(purchaseText(r)) + ' ' + yuan(r.amountFen) + '，点一下改或删">' +
+        liIcon(c ? c[2] : 'more') + '<span class="li-main"><span class="li-t">' + esc(purchaseText(r)) +
         (r.productName ? '<span class="ptag">' + esc(r.productName) + '</span>' : '') +
         (r.oneTime ? '<span class="ptag once">一次性</span>' : '') + '</span>' +
-        '<span class="li-s">' + hhmm(r.ts) + '</span></div>' +
-        '<span class="amt">' + yuan(r.amountFen) + '</span>' + delBtn(r.id) + '</div>';
+        '<span class="li-s">' + hhmm(r.ts) + '</span></span>' +
+        '<span class="amt">' + yuan(r.amountFen) + '</span></button>';
     });
-    box.innerHTML = '<div class="list-head"><b>今天买的</b><span>今天已花<b>' + yuan(total) + '</b></span></div>' +
+    box.innerHTML = '<div class="list-head"><b>今天买的</b><span>已花<b>' + yuan(total) + '</b></span></div>' +
       foldList(items, state.openBuys, 'buys') +
       (once ? '<div class="sum-line">另有一次性支出 ' + yuan(once) + '，不算进今天的利润</div>' : '');
   }
@@ -912,21 +958,75 @@
     if (r.type === 'extra') return '登记营业额';
     return '';
   }
+  /** 卖的那一行用什么图标：碗按规格的价格排小、中、大 */
+  function saleIcon(r) {
+    if (r.type !== 'sale') return 'receipt';
+    var f = C.findSku(settings(), r.skuId);
+    if (!f) return I.forProduct(r.productName);
+    var order = f.product.skus.slice().sort(function (a, b) { return a.priceFen - b.priceFen; });
+    return prodIcon(f.product.name, order.indexOf(f.sku), f.product.skus.length);
+  }
+  function saleTitle(r) {
+    if (r.type !== 'sale') return '登记营业额';
+    var nm = r.skuName && r.skuName !== '默认' ? r.skuName : r.productName;
+    return esc(nm) + '<small>× ' + r.qty + '</small>';
+  }
   function renderRecords() {
     var list = S.get().records.filter(function (r) {
       return !r.deleted && r.date === bizToday() && (r.type === 'sale' || r.type === 'extra');
     }).sort(function (a, b) { return (b.at || b.ts || 0) - (a.at || a.ts || 0); });
     var box = $('recordList');
-    if (!list.length) { box.innerHTML = '<div class="empty" style="padding:14px 0">还没开张，点上面的红按钮记第一笔。</div>'; return; }
+    if (!list.length) { box.innerHTML = '<div class="list-head"><b>今天卖的</b></div><div class="empty">还没开张，点上面的「+」记第一笔</div>'; return; }
+    var sum = 0;
     var items = list.map(function (r) {
       var amt = r.type === 'sale' ? r.qty * r.priceFen : r.amountFen;
-      // 时段小标签（点了能改）+ 几点卖的；补记时只选了时段的，写“补记”
-      return '<div class="list-item"><div class="li-main"><span class="li-t">' + esc(describe(r)) + '</span>' +
-        '<span class="li-s">' + St.periodTag(r) + (r.noTime ? '补记' : hhmm(r.at || r.ts)) + '</span></div>' +
-        '<span class="amt">' + yuan(amt) + '</span>' + delBtn(r.id) + '</div>';
+      sum += amt;
+      // 时段小标签 + 几点卖的；补记时只选了时段的，写“补记”。点整行能改时段、删掉
+      return '<button type="button" class="list-item tap" data-rec="' + r.id + '" aria-label="' + esc(describe(r)) + ' ' + yuan(amt) + '，点一下改时段或删掉">' +
+        liIcon(saleIcon(r)) + '<span class="li-main"><span class="li-t">' + saleTitle(r) + '</span>' +
+        '<span class="li-s">' + St.periodTag(r, true) + (r.noTime ? '补记' : hhmm(r.at || r.ts)) + '</span></span>' +
+        '<span class="amt up">+' + yuan(amt) + '</span></button>';
     });
-    box.innerHTML = '<div class="list-head"><b>今天卖的</b><span>共 ' + list.length + ' 笔</span></div>' +
+    box.innerHTML = '<div class="list-head"><b>今天卖的</b><span>' + list.length + ' 笔 · <b>' + yuan(sum) + '</b></span></div>' +
       foldList(items, state.openSales, 'sales');
+  }
+
+  // 删掉一笔卖的：直接删，顶上提示“已删除 xxx”，5 秒内可以撤销
+  function delRecord(id) {
+    var r = S.get().records.find(function (x) { return x.id === id; });
+    if (!r) return;
+    var text = r.type === 'purchase' ? purchaseText(r) + ' ' + yuan(r.amountFen)
+      : r.type === 'extra' ? '登记营业额 ' + yuan(r.amountFen) : describe(r);
+    S.remove(r.id);
+    var gone = [r.id];
+    // 点 +1 自动开始的那一趟，删到一笔都不剩了（多半是点错了），这一趟也一起删掉
+    if (r.trip) {
+      var t = S.get().records.find(function (x) { return x.id === r.trip; });
+      var rest = S.get().records.some(function (x) { return !x.deleted && x.trip === r.trip && x.type !== 'trip'; });
+      if (t && t.auto && !t.endTs && !t.deleted && !rest) { S.remove(t.id); gone.push(t.id); }
+    }
+    toast('已删除 ' + text, 5000, { label: '撤销', fn: function () {
+      gone.forEach(function (id) { S.restore(id); }); renderToday(); toast('已找回 ' + text);
+    } });
+    renderToday();
+  }
+  // 点“今天卖的”某一行：看这一笔，改时段或删掉（登记的营业额还能改金额）
+  function openRecSheet(id) {
+    var r = S.get().records.find(function (x) { return x.id === id; });
+    if (!r) return;
+    var amt = r.type === 'sale' ? r.qty * r.priceFen : r.amountFen;
+    var per = St.PERIOD_NAME[r.session] || '晚市';
+    openSheet('<div class="rec-sheet"><h3>这一笔</h3>' +
+      '<div class="rs-top"><div class="rs-amt">+' + yuan(amt) + '</div>' +
+      '<div class="rs-meta">' + esc(describe(r)) + ' · ' + per + ' ' + (r.noTime ? '补记' : hhmm(r.at || r.ts)) + '</div></div>' +
+      (r.type === 'extra' ? '<button class="btn btn-ghost big wide" id="rsEdit">' + I.svg('edit', 20) + '改金额、时段</button>'
+        : '<button class="btn btn-ghost big wide" id="rsPer">' + I.svg('clock', 20) + '改时段（现在算' + per + '）</button>') +
+      '<button class="btn btn-danger big wide" id="rsDel">' + I.svg('trash', 20) + '删掉这一笔</button>' +
+      '<button class="link-btn wide-link muted-link" id="rsCancel">取消</button></div>');
+    $('rsCancel').onclick = closeSheet;
+    $('rsDel').onclick = function () { closeSheet(); delRecord(r.id); };
+    if ($('rsPer')) $('rsPer').onclick = function () { St.openPeriod(r.id); };
+    if ($('rsEdit')) $('rsEdit').onclick = function () { closeSheet(); window.Life.edit(r); };
   }
 
   // ----- 出摊时长（首页填；账本里点开某一天也能补） -----
@@ -976,7 +1076,7 @@
     afterHours(inp.closest('.hrs'));
   });
 
-  // 删除（卖的和买的共用）：不弹确认框，直接删，底部提示“已删除 xxx”后自动淡出
+  // 今日页上的列表：展开/收起；点一行改或删
   document.getElementById('page-today').addEventListener('click', function (e) {
     var f = e.target.closest('[data-fold]');
     if (f) {
@@ -986,23 +1086,13 @@
     }
     var pt = e.target.closest('[data-per]');
     if (pt) { St.openPeriod(pt.dataset.per); return; }
-    var b = e.target.closest('[data-del]'); if (!b) return;
-    var r = S.get().records.find(function (x) { return x.id === b.dataset.del; });
-    if (!r) return;
-    var text = r.type === 'purchase' ? purchaseText(r) + ' ' + yuan(r.amountFen)
-      : r.type === 'extra' ? '登记营业额 ' + yuan(r.amountFen) : describe(r);
-    S.remove(r.id);
-    var gone = [r.id];
-    // 点 +1 自动开始的那一趟，删到一笔都不剩了（多半是点错了），这一趟也一起删掉
-    if (r.trip) {
-      var t = S.get().records.find(function (x) { return x.id === r.trip; });
-      var rest = S.get().records.some(function (x) { return !x.deleted && x.trip === r.trip && x.type !== 'trip'; });
-      if (t && t.auto && !t.endTs && !t.deleted && !rest) { S.remove(t.id); gone.push(t.id); }
+    var rc = e.target.closest('[data-rec]');
+    if (rc) { openRecSheet(rc.dataset.rec); return; }
+    var bu = e.target.closest('[data-buy]');
+    if (bu) {
+      var r = S.get().records.find(function (x) { return x.id === bu.dataset.buy; });
+      if (r) window.Life.edit(r);
     }
-    toast('已删除 ' + text, 5000, { label: '撤销', fn: function () {
-      gone.forEach(function (id) { S.restore(id); }); renderToday(); toast('已找回 ' + text);
-    } });
-    renderToday();
   });
 
   // =====================================================
@@ -1171,7 +1261,7 @@
   // =====================================================
   function renderShop() {
     var st = settings();
-    var html = '<div class="muted small" style="margin:0 4px 10px">改完自动保存，不用找保存按钮。</div>';
+    var html = '';
 
     // 货架：每个商品默认收起，点开才改
     html += '<div class="card"><div class="card-title">' + I.svg('tag', 20) + '货架' +
@@ -1201,7 +1291,8 @@
     html += '<div class="ver-line">随摊记 ' + VERSION +
       (errs ? ' · 记到 ' + errs + ' 次出错' + tip('出错的记录会跟着备份文件一起导出。遇到问题时，把备份发给帮你弄账本的人，就能查到是哪里出错。') : '') + '</div>';
 
-    $('page-shop').innerHTML = html;
+    $('page-shop').innerHTML = pageHead('店铺', '', '<div class="head-sub">卖什么、多少钱、备份都在这里，改完自动保存</div>') +
+      '<div class="pbody">' + html + '</div>';
     renderBackup();
     if (window.AI) window.AI.renderShopCard();
   }
@@ -1416,7 +1507,7 @@
   window.App = {
     $: $, esc: esc, yuan: yuan, today: today, bizToday: bizToday, settings: settings, toast: toast, hhmm: hhmm, SESSION_NAME: SESSION_NAME,
     costInfo: costInfo, renderCalcBody: renderCalcBody, catName: catName, openSheet: openSheet, closeSheet: closeSheet, purchaseText: purchaseText, unitOfProduct: unitOfProduct,
-    mainUnit: mainUnit, tip: tip, hoursRows: hoursRows, ic: I.svg, cb: cb, customCats: customCats, buyCats: buyCats, buyCat: buyCat, openCatEditor: openCatEditor, prodIcon: prodIcon, mascot: I.mascot, TIP_SHORT: TIP_SHORT, needBackup: needBackup, daysSinceBackup: daysSinceBackup,
+    mainUnit: mainUnit, tip: tip, pageHead: pageHead, heroBlock: heroBlock, statsBlock: statsBlock, moneyB: moneyB, ring: ring, bigMoney: bigMoney, hoursRows: hoursRows, ic: I.svg, cb: cb, customCats: customCats, buyCats: buyCats, buyCat: buyCat, openCatEditor: openCatEditor, prodIcon: prodIcon, mascot: I.mascot, TIP_SHORT: TIP_SHORT, needBackup: needBackup, daysSinceBackup: daysSinceBackup,
     show: function (p) { show(p); }, page: function () { return state.page; },
     PURCHASE_CATS: PURCHASE_CATS,
     // 在别处（比如「+」记一笔）记完账后，把当前页面重画一遍，不跳回顶部

@@ -534,9 +534,10 @@
   // ---------- 首页入口 ----------
   function renderEntry() {
     var el = $('aiEntry'); if (!el) return;
-    el.innerHTML = '<span class="ae-av">' + I.mascot(44) + '</span>' +
-      '<span class="ae-main"><b>说一句，帮你记账</b><small>' + (hasKey() ? '小管家：记账、改账、看生意都行' : '用 DeepSeek，第一次用先连上') + '</small></span>' +
-      '<span class="ae-mic">' + ic('mic', 22) + '</span>';
+    // 像搜索框一样的一条：小管家 + 灰字“说一句，帮你记账” + 红色话筒
+    el.innerHTML = '<span class="ae-av">' + I.mascot(36) + '</span>' +
+      '<span class="ae-main"><b>说一句，帮你记账</b>' + (hasKey() ? '' : '<small>第一次用先连上</small>') + '</span>' +
+      '<span class="ae-mic">' + ic('mic', 20, 2.2) + '</span>';
   }
   var ent = $('aiEntry');
   if (ent) ent.addEventListener('click', open);

@@ -52,14 +52,16 @@
     var B = C.boardData(recs, st, from, td, ci.bySku, now);
     var mu = B.items.mainUnit;
 
-    var html = '<div class="seg bd-range" id="bdRange" role="tablist" aria-label="看多长时间">' + RANGES.map(function (r) {
+    var seg = '<div class="seg bd-range" id="bdRange" role="tablist" aria-label="看多长时间">' + RANGES.map(function (r) {
       return '<button data-bdr="' + r[0] + '" role="tab" aria-selected="' + (state.days === r[0]) + '"' + (state.days === r[0] ? ' class="on"' : '') + '>' + r[1] + '</button>';
     }).join('') + '</div>';
 
-    if (!B.overview.days && !B.overview.restDays) {
+    var empty = !B.overview.days && !B.overview.restDays;
+    var html = '';
+    if (empty) {
       html += '<div class="card empty">' + A.mascot(80) + '<p>这段时间还没出过摊。<br>在「今日」点「开始出摊」、卖几碗，这里就会帮你看怎么摆更赚钱。</p></div>';
     } else {
-      html += findCard(B) + overviewCard(B, prev) + periodCard(B, mu) + peakCard(B, mu) + weekCard(B, mu) + placeCard(B, mu) + itemsCard(B) + restCard(B);
+      html += findCard(B) + periodCard(B, mu) + peakCard(B, mu) + weekCard(B, mu) + placeCard(B, mu) + itemsCard(B) + restCard(B);
     }
 
     // 算一算：原来估算页的全部功能
@@ -67,7 +69,8 @@
     html += '<button type="button" class="bd-sec" data-fold="calc" aria-expanded="' + !cf + '">' + ic('calc', 20) + '<span>算一算</span>' +
       '<small>成本、卖多少赚多少、回本</small>' + ic('down', 20) + '</button>' +
       '<div id="calcBody"' + (cf ? ' hidden' : '') + '></div>';
-    page.innerHTML = html;
+    page.innerHTML = A.pageHead('看板', '', seg + (empty ? '<div class="head-sub head-empty">这段时间还没出过摊</div>' : overviewHead(B, prev))) +
+      '<div class="pbody">' + html + '</div>';
     if (!cf) A.renderCalcBody($('calcBody'));
   }
 
@@ -79,31 +82,36 @@
     return card('find', 'target', '最值得看的', '自动从下面的对比里挑：两边都至少出过 3 趟（星期几至少 2 天）、差距不小于 10% 的，按差距从大到小，最多 3 条。', body);
   }
 
-  // ---------- 经营概况 ----------
-  function overviewCard(B, prev) {
-    var o = B.overview, unit = B.items.mainUnit;
-    function cmp(cur, old, isRate) {
-      // 前一段没出过摊（或没有这项数）就不比，免得写成「差不多」
+  // ---------- 经营概况（在红顶里）：平均每天赚 + 出摊率环 + 出摊天数 / 每天卖 / 时薪 ----------
+  function overviewHead(B, prev) {
+    var o = B.overview, unit = B.items.mainUnit, p = prev || {};
+    // 和前一段比：↑12% / ↓6% / 差不多；前一段没出过摊（或没有这项数）就不比
+    function cmp(cur, old) {
       if (!prev || !prev.days || cur === null || old === null || old === undefined) return '';
-      if (isRate) return Math.abs(cur - old) < 0.005 ? '<small>和前 ' + state.days + ' 天差不多</small>'
-        : '<small class="' + (cur > old ? 'up' : 'down') + '">前 ' + state.days + ' 天是 ' + pctText(old) + '</small>';
       var d = C.relDiff(cur, old);
       if (d === null) return '';
-      if (Math.abs(d) < 0.005) return '<small>和前 ' + state.days + ' 天差不多</small>';
-      return '<small class="' + (d > 0 ? 'up' : 'down') + '">比前 ' + state.days + ' 天' + (d > 0 ? '多' : '少') + ' ' + pctText(Math.abs(d)) + '</small>';
+      if (Math.abs(d) < 0.005) return '差不多';
+      return (d > 0 ? '↑' : '↓') + pctText(Math.abs(d));
     }
-    var p = prev || {};
-    function item(label, val, c) { return '<div><span>' + label + '</span><b>' + val + '</b>' + c + '</div>'; }
-    var body = '<div class="kv">' +
-      item('出摊', o.days + ' 天', cmp(o.days, p.days)) +
-      item('出摊率', o.rate === null ? '—' : pctText(o.rate), o.rate === null ? '<small>标了没出摊的日子才能算</small>' : cmp(o.rate, p.rate, true)) +
-      item('平均每天卖', o.avgBowls === null ? '—' : num(o.avgBowls, 1) + ' ' + esc(unit), cmp(o.avgBowls, p.avgBowls)) +
-      item('平均每天赚', o.avgProfitFen === null ? '—' : yuan(o.avgProfitFen), cmp(o.avgProfitFen, p.avgProfitFen)) +
-      item('平均时薪', o.hourlyFen === null ? '—' : yuan(o.hourlyFen), o.hourlyFen === null ? '<small>点「开始出摊」「收摊」就能算</small>' : cmp(o.hourlyFen, p.hourlyFen)) +
-      '</div>';
-    return card('ov', 'chart', '经营概况',
-      '出摊率 = 出摊天数 ÷（出摊天数 + 标了没出摊的天数），没记的日子不算。平均每天赚 = 经营利润（营业额 − 买东西）÷ 出摊天数。时薪只算点过「开始出摊 / 收摊」或填过时长的日子。' +
-      (state.days ? '下面的小字是和再往前 ' + state.days + ' 天比。' : ''), body);
+    function delta(t) { return t ? '<em class="h-d">' + t + '</em>' : ''; }
+    var c0 = cmp(o.avgProfitFen, p.avgProfitFen);
+    var sub = c0 ? (c0 === '差不多' ? '和前 ' + state.days + ' 天差不多' : '比前 ' + state.days + ' 天' + (c0.charAt(0) === '↑' ? '多 ' : '少 ') + c0.slice(1)) : '';
+    var rule = '出摊率 = 出摊天数 ÷（出摊天数 + 标了没出摊的天数），没记的日子不算。平均每天赚 = 经营利润（营业额 − 买东西）÷ 出摊天数。时薪只算点过「开始出摊 / 收摊」或填过时长的日子。' +
+      (state.days ? '↑↓ 是和再往前 ' + state.days + ' 天比。' : '');
+    var side = o.rate === null
+      ? '<div class="h-ring none" role="img" aria-label="出摊率：标了没出摊的日子才能算">' + A.ring(0, 80, 7, true) + '<span class="r-in"><b>—</b><small>出摊率</small></span></div>'
+      : '<div class="h-ring" role="img" aria-label="出摊率 ' + pctText(o.rate) + '">' + A.ring(o.rate, 80, 7) + '<span class="r-in"><b>' + Math.round(o.rate * 100) + '<small>%</small></b><small>出摊率</small></span></div>';
+    var avg = o.avgProfitFen === null ? null : Math.round(o.avgProfitFen / 100) * 100;
+    var hero = A.heroBlock({
+      label: (avg !== null && avg < 0 ? '平均每天亏' : '平均每天赚') + tip(rule),
+      fen: avg === null ? 0 : avg, sub: sub, side: side
+    });
+    if (avg === null) hero = hero.replace(/<div class="h-num">[\s\S]*?<\/div>/, '<div class="h-num">—</div>');
+    return hero + A.statsBlock([
+      ['出摊', o.days + '<i class="u">天</i>', delta(cmp(o.days, p.days))],
+      ['每天卖', o.avgBowls === null ? '—' : num(o.avgBowls, 1) + '<i class="u">' + esc(unit) + '</i>', delta(cmp(o.avgBowls, p.avgBowls))],
+      ['时薪', o.hourlyFen === null ? '—' : A.moneyB(Math.round(o.hourlyFen / 100) * 100), o.hourlyFen === null ? '<em class="h-d">收摊后才算</em>' : delta(cmp(o.hourlyFen, p.hourlyFen))]
+    ]);
   }
 
   // ---------- 时段对比 ----------

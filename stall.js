@@ -260,8 +260,9 @@
   }
 
   // ---------- 时段小标签：点了可以改 ----------
-  function periodTag(r) {
+  function periodTag(r, plain) {
     var k = PERIOD_NAME[r.session] ? r.session : 'pm';
+    if (plain) return '<span class="per-tag per-' + k + '">' + PERIOD_NAME[k] + '</span>';
     return '<button type="button" class="per-tag per-' + k + '" data-per="' + r.id + '" aria-label="时段：' + PERIOD_NAME[k] + '，点一下可以改">' + PERIOD_NAME[k] + '</button>';
   }
   function openPeriod(id) {
@@ -532,25 +533,28 @@
   function renderBar() {
     var box = $('stallBar'), t = current(), old = stale(), html;
     if (old) {
-      html = '<div class="stall-bar warn"><div class="sb-main"><b>上一趟忘了收摊</b>' +
+      html = '<div class="stall-bar warn">' + ic('clock', 22) + '<div class="sb-main"><b>上一趟忘了收摊</b>' +
         '<span class="sb-sub">' + dateLabel(old.date) + ' ' + C.hhmm(old.startTs) + ' 出摊</span></div>' +
-        '<button class="btn btn-red sb-btn" data-st="stale">补收摊时间</button></div>';
+        '<button type="button" class="sb-btn" data-st="stale">补收摊时间</button></div>';
     } else if (t) {
-      var pn = placeName(t);
-      html = '<div class="stall-bar on"><div class="sb-main">' +
-        '<div class="sb-l1"><span class="sb-dot" aria-hidden="true"></span><b>出摊中</b>' +
-        '<button type="button" class="sb-place" data-st="edit" aria-label="地点：' + esc(pn || '没填') + '，点一下可以改">' + ic('pin', 16) + '<span>' + esc(pn || '没填地点') + '</span></button></div>' +
-        '<button type="button" class="sb-time" data-st="edit" aria-label="出摊时间，点一下可以改">' + C.hhmm(t.startTs) + ' 出摊 · 已出摊 <b>' + C.durText(C.tripMinutes(t, now())) + '</b></button>' +
-        '</div><button class="btn sb-close" data-st="close">' + ic('stop', 20) + '收摊</button></div>';
+      // 红顶里一条：● 出摊中 · 📍菜市场门口 · 2 小时 5 分 ……【收摊】
+      var pn = placeName(t), mins = C.tripMinutes(t, now()), h = Math.floor(mins / 60), m = Math.round(mins) % 60;
+      var dur = h ? '<b>' + h + '</b>小时' + (m ? '<b>' + m + '</b>分' : '') : '<b>' + m + '</b>分钟';
+      html = '<div class="stall-bar on"><span class="sb-dot" aria-hidden="true"></span><b class="sb-live">出摊中</b>' +
+        '<span class="sb-sep" aria-hidden="true"></span>' +
+        '<button type="button" class="sb-place" data-st="edit" aria-label="地点：' + esc(pn || '没填') + '，点一下可以改">' + ic('pin', 15) + '<span>' + esc(pn || '没填地点') + '</span></button>' +
+        '<span class="sb-sep" aria-hidden="true"></span>' +
+        '<button type="button" class="sb-time" data-st="edit" aria-label="' + C.hhmm(t.startTs) + ' 出摊，已出摊 ' + C.durText(mins) + '，点一下可以改">' + dur + '</button>' +
+        '<button type="button" class="sb-close" data-st="close">' + ic('stop', 18) + '收摊</button></div>';
     } else {
       var td = C.localDate(now()), rest = restOn(td);
       if (rest) {
-        html = '<div class="stall-bar rest">' + ic(REST_ICON[rest.reason] || 'dots', 24) +
-          '<div class="sb-main"><b>今天休息：' + esc(restText(rest)) + '</b></div>' +
-          '<button class="btn btn-ghost sb-btn" data-st="unrest">撤销</button></div>';
+        html = '<div class="stall-bar rest">' + ic(REST_ICON[rest.reason] || 'dots', 22) +
+          '<b>今天休息：' + esc(restText(rest)) + '</b>' +
+          '<button type="button" class="sb-btn" data-st="unrest">撤销</button></div>';
       } else {
-        html = '<button class="btn btn-red big wide start-btn" data-st="start">' + ic('go', 24) + '开始出摊</button>' +
-          (worked(td) ? '' : '<button class="link-btn rest-link" data-st="rest">今天不出摊</button>');
+        html = '<button type="button" class="start-btn" data-st="start">' + ic('go', 24) + '开始出摊</button>' +
+          (worked(td) ? '' : '<button type="button" class="rest-link" data-st="rest">今天不出摊</button>');
       }
     }
     box.innerHTML = html;

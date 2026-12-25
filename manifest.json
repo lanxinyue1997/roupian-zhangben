@@ -8,7 +8,7 @@
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#f1e8dc",
-  "theme_color": "#f1e8dc",
+  "theme_color": "#d93e32",
   "icons": [
     {
       "src": "icons/suitanji-192.png",

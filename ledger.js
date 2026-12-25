@@ -39,60 +39,64 @@
     var rg = C.rangeOf(state.range === 'year' ? state.year : state.range, td);
     var R = C.summarizeRange(recs, st, rg.from, rg.to, ci.bySku, Date.now());
     var any = recs.some(function (r) { return !r.deleted && (r.type === 'sale' || r.type === 'extra' || r.type === 'stock' || r.type === 'purchase' || r.type === 'trip' || r.type === 'rest'); });
-    var html = '<div class="mini-seg book-seg" role="tablist" aria-label="看哪个账本">' +
+    // 顶栏标题右边：经营账本 / 生活账本
+    var bookSeg = '<div class="mini-seg book-seg" role="tablist" aria-label="看哪个账本">' +
       [['biz', '经营账本'], ['life', '生活账本']].map(function (b) {
         return '<button data-book="' + b[0] + '" role="tab" aria-selected="' + (state.book === b[0]) + '"' + (state.book === b[0] ? ' class="on"' : '') + '>' + b[1] + '</button>';
       }).join('') + '</div>';
-
+    var nag = '';
     if (A.needBackup()) {
-      html += '<button class="hint warn backup-nag" id="goBackup">' + ic('save', 20) +
+      nag = '<button class="backup-nag" id="goBackup">' + ic('save', 20) +
         '<span>' + (A.daysSinceBackup() === null ? '账本还没备份过' : '已经 ' + A.daysSinceBackup() + ' 天没备份了') + '，点这里存一份</span></button>';
     }
-    if (state.book === 'life') { window.Life.renderLedger($('page-ledger'), html); return; }
+    if (state.book === 'life') { window.Life.renderLedger($('page-ledger'), bookSeg, nag); return; }
 
     if (!any) {
-      html += '<div class="card empty">' + A.mascot(88) + '<p>还没有记账。<br>去「今日」卖一碗点一下，这里就有了。</p></div>';
-      html += paybackCard(st, ci, td);
-      $('page-ledger').innerHTML = html;
+      $('page-ledger').innerHTML = A.pageHead('账本', bookSeg, '<div class="head-sub head-empty">还没有记账</div>') +
+        '<div class="pbody">' + nag + '<div class="card empty">' + A.mascot(88) + '<p>还没有记账。<br>去「今日」卖一碗点一下，这里就有了。</p></div>' +
+        paybackCard(st, ci, td) + '</div>';
       return;
     }
 
-    html += '<div class="seg4" id="rangeSeg">' + RANGES.map(function (r) {
+    var head = '<div class="seg4" id="rangeSeg">' + RANGES.map(function (r) {
       return '<button data-r="' + r[0] + '"' + (state.range === r[0] ? ' class="on"' : '') + '>' + r[1] + '</button>';
     }).join('') + '</div>';
     if (state.range === 'year') {
       var fy = firstMonth().slice(0, 4);
-      html += '<div class="cal-nav life-nav"><button data-by="-1"' + (state.year > fy ? '' : ' disabled') + ' aria-label="上一年">' + ic('down', 20) + '</button>' +
+      head += '<div class="cal-nav life-nav"><button data-by="-1"' + (state.year > fy ? '' : ' disabled') + ' aria-label="上一年">' + ic('down', 20) + '</button>' +
         '<b>' + state.year + '年</b><button data-by="1"' + (state.year < td.slice(0, 4) ? '' : ' disabled') + ' aria-label="下一年">' + ic('down', 20) + '</button></div>';
     }
-    html += summaryCard(R, rg, C.restDays(recs, rg.from, rg.to));
+    var rd = C.restDays(recs, rg.from, rg.to);
+    head += summaryHead(R, rg);
+    var html = nag + summaryCard(R, rd);
     html += state.range === 'year' ? yearCard(st, ci, td) : '<div class="card" id="calCard"></div>';
     // 早午晚市对比搬到了「看板」页
     html += paybackCard(st, ci, td);
     if (state.range !== 'year') html += detailList(st);
 
-    $('page-ledger').innerHTML = html;
+    $('page-ledger').innerHTML = A.pageHead('账本', bookSeg, head) + '<div class="pbody">' + html + '</div>';
     if (state.range !== 'year') renderCalCard(st, ci, td);
   }
 
-  // ---------- 总账 ----------
-  function summaryCard(R, rg, rd) {
+  // ---------- 总账：红顶里是净赚（大字）+ 收入 / 日常支出 / 一次性；下面一张卡是经营利润、出摊、日均、时薪 ----------
+  function summaryHead(R, rg) {
     var t = R.totals;
     var rname = state.range === 'year' ? state.year + '年' : RANGES.filter(function (r) { return r[0] === state.range; })[0][1];
     var span = state.range === 'all' ? '从开张到今天' : dateLabel(rg.from).replace(/ 周./, '') + ' — ' + dateLabel(rg.to).replace(/ 周./, '');
     var loss = t.netProfitFen < 0;
     var rule = '净赚 = 营业收入 − 日常支出 − 一次性支出。经营利润 = 营业收入 − 日常支出，不算摊车、广告这类一次性支出。';
     if (t.fixedFen) rule += '日常支出里有旧版的固定开销 ' + yuan(t.fixedFen) + '。';
-    return '<div class="hero-card">' +
-      '<div class="hero-lbl">' + rname + (loss ? '净亏' : '净赚') + tip(rule) + '</div>' +
-      '<div class="hero-num"><small>¥</small>' + C.fmt(Math.abs(t.netProfitFen)) + '</div>' +
-      '<div class="hero-sub">' + span + '</div></div>' +
-      '<div class="card"><div class="kv">' +
-      kv('营业收入', yuan(t.revenueFen)) +
-      kv('日常支出', yuan(t.purchaseFen + t.fixedFen)) +
-      kv('经营利润', yuan(t.realProfitFen)) +
-      kv('一次性支出', yuan(t.oneTimeFen)) +
-      '</div><div class="kv three">' +
+    return A.heroBlock({ label: rname + (loss ? '净亏' : '净赚') + tip(rule), fen: t.netProfitFen, sub: span }) +
+      A.statsBlock([
+        ['营业收入', A.moneyB(t.revenueFen)],
+        ['日常支出', A.moneyB(t.purchaseFen + t.fixedFen)],
+        ['一次性', A.moneyB(t.oneTimeFen)]
+      ]);
+  }
+  function summaryCard(R, rd) {
+    var t = R.totals;
+    return '<div class="card"><div class="kv">' +
+      '<div><span>经营利润</span><b class="' + signCls(t.realProfitFen) + '">' + yuan(t.realProfitFen) + '</b></div>' +
       kv('出摊', t.operatingDays + ' 天', rd.count ? tip('另有 ' + rd.count + ' 天没出摊：' + Object.keys(rd.byReason).map(function (k) {
         return St.restText({ reason: k }) + ' ' + rd.byReason[k] + ' 天';
       }).join('，') + '。') : '') +

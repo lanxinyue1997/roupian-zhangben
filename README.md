@@ -9,7 +9,8 @@
 
 | 文件 | 管什么 |
 |---|---|
-| `index.html` / `style.css` | 页面和样式 |
+| `index.html` / `style.css` | 页面和样式（v21「红顶招牌」：每页顶上一块红色，放这一页最要紧的数字） |
+| `fonts/` | 数字字体 Barlow，只留了数字和 ¥ % + - 这些符号（每个约 5KB）；开源许可 SIL OFL 1.1，见 `fonts/OFL.txt` |
 | `calc.js` | 所有算钱的公式（金额用“分”算，避免小数误差） |
 | `store.js` | 存数据、备份导入导出 |
 | `icons.js` | 线条图标和吉祥物 |
