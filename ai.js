@@ -551,7 +551,7 @@
       '<div class="row2"><button class="btn btn-ghost" data-ai="key">' + (c.key ? '换钥匙' : '去填钥匙') + '</button>' +
         '<button class="btn btn-ghost" data-ai="clear"' + (c.msgs.length ? '' : ' disabled') + '>清空聊天</button></div>' +
       (c.key ? '<button class="link-btn wide-link" data-ai="forget">不用了，删掉钥匙</button>' : '') +
-      '<div class="field" style="margin-top:12px"><label for="aiCall">小管家怎么称呼您</label><input id="aiCall" maxlength="8" autocomplete="off" placeholder="比如：妈、爸、奶奶（不填就叫「您」）" value="' + esc(c.callName || '') + '"></div>' +
+      '<div class="field" style="margin-top:12px"><label for="aiCall">小管家怎么称呼您</label><input id="aiCall" maxlength="8" autocomplete="off" placeholder="比如：妈、爸、奶奶（可不填）" value="' + esc(c.callName || '') + '"></div>' +
       '<div class="field"><label for="aiExtra">想多交代小管家的话</label><textarea id="aiExtra" rows="3" maxlength="200" placeholder="比如：我妈眼睛不好，回答说短一点；周三一般不出摊">' + esc(c.extra || '') + '</textarea></div>' +
       '<details class="ai-adv"><summary>高级（一般不用动）</summary>' +
         '<div class="field"><label for="aiModel">模型</label><input id="aiModel" autocomplete="off" spellcheck="false" value="' + esc(c.model || DEF.model) + '"></div>' +

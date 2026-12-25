@@ -26,7 +26,7 @@ html, body { margin: 0; }
 body {
   background: var(--bg);
   color: var(--ink);
-  font-family: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Microsoft YaHei", "WenQuanYi Zen Hei", sans-serif;
+  font-family: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", "WenQuanYi Zen Hei", sans-serif;
   font-size: 17px;
   line-height: 1.55;
   line-break: strict;
@@ -1121,3 +1121,36 @@ body.ai-open { overflow: hidden; }
   .cal-nav button { width: 30px; }
   .cal-nav b { font-size: 15px; }
 }
+
+/* ===== v20 精修：改名随摊记，品牌头、红卡质感、热气、间距、焦点 ===== */
+/* 顶部：金碗图标 + 「随摊记」，日期放进小圆角框 */
+.topbar { align-items: center; }
+.topbar .title { display: flex; align-items: center; gap: 10px; letter-spacing: .02em; }
+.topbar .title .logo { flex: none; width: 34px; height: 34px; border-radius: 10px; box-shadow: 0 2px 6px rgba(158, 33, 28, .25); }
+.topbar .date {
+  flex: none; font-size: 14px; line-height: 26px; padding: 0 12px; border-radius: 999px;
+  background: rgba(255, 255, 255, .6); border: 1px solid var(--line); font-variant-numeric: tabular-nums;
+}
+/* 红色大卡：右上角一点光、往下稍微变深、底下一层柔和的影子，不再是一整块平平的红 */
+.hero-card {
+  background:
+    radial-gradient(120% 120% at 100% 0%, rgba(255, 255, 255, .16) 0%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(165deg, #d2392f 0%, var(--red) 45%, #ae2721 100%);
+  box-shadow: 0 12px 24px -14px rgba(158, 33, 28, .65), inset 0 1px 0 rgba(255, 255, 255, .14);
+}
+/* 今天赚了的小碗：热气慢慢往上冒（手机开了“减弱动态效果”就不动） */
+.hero-card .mascot .steam path { animation: steam 3s ease-in-out infinite; }
+.hero-card .mascot .steam path:nth-child(2) { animation-delay: .6s; }
+.hero-card .mascot .steam path:nth-child(3) { animation-delay: 1.2s; }
+@keyframes steam { 0%, 100% { opacity: .4; transform: translateY(1.5px); } 50% { opacity: 1; transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .hero-card .mascot .steam path { animation: none; } }
+/* 出摊中的状态条和「说一句」之间留出和卡片一样的空，不再粘成一团 */
+.stall-bar { margin-bottom: 12px; }
+/* 用键盘或读屏时，看得出现在在哪个按钮上（手指点不会出现） */
+button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid rgba(200, 48, 42, .45); outline-offset: 2px; }
+/* 提示条：盖住整条顶栏（不再露出半截「随摊记」和日期） */
+.toast { width: calc(100vw - 32px); max-width: 528px; top: calc(10px + env(safe-area-inset-top)); border-radius: 16px; padding: 14px 18px; }
+.toast.act { justify-content: space-between; text-align: left; padding: 8px 8px 8px 18px; }
+.toast { background: #35251d; box-shadow: 0 8px 20px -10px rgba(43, 29, 22, .6); }
+/* 「合计」那格：圆圈里写个「共」，不再像菜单按钮 */
+.pchip .ci.tot { font-size: 19px; font-weight: 800; color: var(--muted); border: 1.5px solid var(--line); }

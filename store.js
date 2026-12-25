@@ -240,7 +240,7 @@
     var obj;
     try { obj = JSON.parse(text); } catch (e) { return { error: '这个文件打不开，不是账本的备份文件' }; }
     if (!obj || obj.version !== 1 || !obj.settings || !Array.isArray(obj.records)) {
-      return { error: '这个文件不是摆摊账本的备份' };
+      return { error: '这个文件不是随摊记（摆摊账本）的备份' };
     }
     var dates = obj.records.filter(function (r) { return r.date && !r.deleted; }).map(function (r) { return r.date; }).sort();
     return { data: obj, count: obj.records.length, first: dates[0] || null, last: dates[dates.length - 1] || null };

@@ -1,27 +1,27 @@
 {
-  "name": "摆摊账本",
-  "short_name": "摆摊账本",
-  "description": "摆摊记账小工具：卖一碗点一下，算清成本和利润",
+  "name": "随摊记",
+  "short_name": "随摊记",
+  "description": "随摊记：摆摊记账小工具，卖一份点一下，算清成本和利润",
   "lang": "zh-Hans",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f6f1ea",
-  "theme_color": "#c8302a",
+  "background_color": "#f1e8dc",
+  "theme_color": "#f1e8dc",
   "icons": [
     {
-      "src": "icons/icon-192.png",
+      "src": "icons/suitanji-192.png",
       "sizes": "192x192",
       "type": "image/png"
     },
     {
-      "src": "icons/icon-512.png",
+      "src": "icons/suitanji-512.png",
       "sizes": "512x512",
       "type": "image/png"
     },
     {
-      "src": "icons/icon-512.png",
+      "src": "icons/suitanji-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

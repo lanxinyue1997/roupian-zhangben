@@ -8,7 +8,7 @@
   S.load();
 
   // 版本号：和 sw.js 里的 VERSION 一起改（calc.test.js 会检查两边一致）
-  var VERSION = 'v19';
+  var VERSION = 'v20';
   // 出错时记下来（跟着备份文件一起导出），家里人说“坏了”时能查到是哪里
   function logErr(msg, where) {
     S.logError({ ts: Date.now(), ver: VERSION, msg: String(msg || '').slice(0, 300), where: String(where || '').slice(0, 200), page: (state && state.page) || '' });
@@ -302,7 +302,7 @@
       return '<div class="pchip"><div class="ci">' + I.cat(I.forProduct(c.name), 32) + '</div>' +
         '<div class="pq">' + c.qty + '<small>' + esc(c.unit) + '</small></div><div class="pn">' + esc(c.name) + '</div></div>';
     }).join('') +
-      (chips.length > 1 ? '<div class="pchip total"><div class="ci">' + I.svg('stack', 24) + '</div>' +
+      (chips.length > 1 ? '<div class="pchip total"><div class="ci tot" aria-hidden="true">共</div>' +
         '<div class="pq">' + day.totalItems + '<small>份</small></div><div class="pn">合计</div></div>' : '') +
       '</div>';
 
@@ -1198,7 +1198,7 @@
       '<div class="card" id="aiCard"></div>' +
       '<div class="card" id="backupCard"></div>';
     var errs = (S.get().errors || []).length;
-    html += '<div class="ver-line">摆摊账本 ' + VERSION +
+    html += '<div class="ver-line">随摊记 ' + VERSION +
       (errs ? ' · 记到 ' + errs + ' 次出错' + tip('出错的记录会跟着备份文件一起导出。遇到问题时，把备份发给帮你弄账本的人，就能查到是哪里出错。') : '') + '</div>';
 
     $('page-shop').innerHTML = html;
@@ -1344,7 +1344,7 @@
 
   function doExport() {
     var text = S.exportText();
-    var name = '摆摊账本备份-' + today() + '.json';
+    var name = '随摊记备份-' + today() + '.json';
     var phone = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     var file = typeof File === 'function' ? new File([text], name, { type: 'application/json' }) : null;
     function done(msg) { S.markBackup(); toast(msg, 3000); refreshPage(); }

@@ -107,7 +107,7 @@
   function mascot(w) {
     var width = w || 88;
     return '<svg class="mascot" width="' + width + '" height="' + Math.round(width * 74 / 88) + '" viewBox="0 0 88 74" aria-hidden="true">' +
-      '<path d="M30 16c0-5 4-5 4-10M44 14c0-5 4-5 4-10M58 16c0-5 4-5 4-10" stroke="#F6D9A6" stroke-width="3" fill="none" stroke-linecap="round"/>' +
+      '<g class="steam" stroke="#F6D9A6" stroke-width="3" fill="none" stroke-linecap="round"><path d="M30 16c0-5 4-5 4-10"/><path d="M44 14c0-5 4-5 4-10"/><path d="M58 16c0-5 4-5 4-10"/></g>' +
       '<ellipse cx="44" cy="30" rx="36" ry="8" fill="#F7E3C0"/>' +
       '<path d="M26 27c4-5 12-5 15 0-5 3-11 3-15 0zM46 26c5-4 12-3 14 1-5 3-10 3-14-1z" fill="#F08C7C"/>' +
       '<circle cx="36" cy="31" r="1.6" fill="#7DB35E"/><circle cx="52" cy="32" r="1.6" fill="#7DB35E"/><circle cx="44" cy="28" r="1.4" fill="#7DB35E"/>' +

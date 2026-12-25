@@ -1,4 +1,4 @@
-// 录制摆摊账本教程：真实 App 画面 + 字幕 + 点哪里的圈圈。输出 frames/ 和 events.json
+// 录制随摊记教程：真实 App 画面 + 字幕 + 点哪里的圈圈。输出 frames/ 和 events.json
 const { chromium } = require('playwright');
 const fs = require('fs');
 const DIR = __dirname + '/';
@@ -107,7 +107,7 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
     frames.push({ file, ts: f.metadata.timestamp });
     cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {});
   });
-  await page.evaluate(() => card('<div class="bowl">' + Icons.mascot(150) + '</div><div class="h">摆摊账本</div><div class="s">使用教程 · 跟着看一遍就会</div>'));
+  await page.evaluate(() => card('<div class="bowl">' + Icons.mascot(150) + '</div><div class="h">随摊记</div><div class="s">使用教程 · 跟着看一遍就会</div>'));
   await wait(300);
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: 1080, maxHeight: 1920, everyNthFrame: 1 });
   ev('start'); ev('chapter', { n: 0, title: '片头' }); ev('ding');
@@ -353,7 +353,7 @@ const readMs = t => Math.max(2300, t.replace(/[「」*，。？！、|\s]/g, '')
   await scrollTop(); await tap('.tabbar [data-page=today]', { hint: 400, after: 600 });
 
   // 片尾
-  await say('', 0); await page.evaluate(() => head('使用教程', '摆摊账本'));
+  await say('', 0); await page.evaluate(() => head('使用教程', '随摊记'));
   await page.evaluate(() => card('<div class="bowl" style="width:150px;height:150px">' + Icons.mascot(116) + '</div><div class="h" style="font-size:46px">记住三件事</div>' +
     '<ol><li><i>1</i>出摊、收摊，点一下</li><li><i>2</i>卖一份，点一下</li><li><i>3</i>买东西记一笔，晚上存一份</li></ol>'));
   ev('whoosh'); ev('chapter', { n: 12, title: '片尾' }); await wait(900); ev('ding'); await wait(5200);

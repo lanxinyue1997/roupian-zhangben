@@ -597,7 +597,7 @@
         (list.length > 1 ? '<button type="button" class="link-btn" data-pa="plmerge" data-id="' + p.id + '">合并</button>' : '') +
         '<button type="button" class="x" data-pa="pldel" data-id="' + p.id + '" aria-label="删除这个地点">' + ic('x', 18) + '</button></div>';
     }).join('') : '<div class="muted small" style="margin-bottom:8px">还没有地点。开始出摊时也可以直接新增。</div>';
-    html += '<div class="new-place"><input id="plShopNew" placeholder="新增地点，例如 菜市场门口" maxlength="16" autocomplete="off" aria-label="新地点的名字">' +
+    html += '<div class="new-place"><input id="plShopNew" placeholder="例如 菜市场门口" maxlength="16" autocomplete="off" aria-label="新地点的名字">' +
       '<button type="button" class="btn btn-ghost" data-pa="pladd">添加</button></div></div>';
     return html;
   }
