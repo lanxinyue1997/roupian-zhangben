@@ -8,7 +8,7 @@
   S.load();
 
   // 版本号：和 sw.js 里的 VERSION 一起改（calc.test.js 会检查两边一致）
-  var VERSION = 'v22';
+  var VERSION = 'v23';
   // 出错时记下来（跟着备份文件一起导出），家里人说“坏了”时能查到是哪里
   function logErr(msg, where) {
     S.logError({ ts: Date.now(), ver: VERSION, msg: String(msg || '').slice(0, 300), where: String(where || '').slice(0, 200), page: (state && state.page) || '' });
@@ -36,7 +36,7 @@
   function buyCat(id) {
     return buyCats(true).filter(function (c) { return c[0] === id; })[0] || PURCHASE_CATS[PURCHASE_CATS.length - 1];
   }
-  var CHEERS = ['今天辛苦了，再卖的都是额外的', '今天这锅汤没白熬', '太厉害了，收摊前再冲一把'];
+  var CHEERS = ['今天辛苦了，再收的都是额外的', '今天这锅汤没白熬', '太厉害了，收摊前再冲一把'];
 
   var state = {
     page: 'today',
@@ -91,26 +91,63 @@
     var fn = toastAct.fn; hideToast(); fn();
   });
 
-  // ---------- 单份成本：全 App 统一用账本实测 ----------
-  var TIP_SHORT = '经营时间不足，成本仅预估。要至少 3 天营业、并且记了采购，算出来的成本才准，记得越久越准。';
-  var TIP_NODATA = '还没有卖出和采购记录，成本暂时按 0 算，利润会偏高。记几天账就有了。';
-
-  /** 最近 N 天（计算器里可以改）的实测成本；这段时间没卖过的规格用全部历史；再没有就按 0 */
-  function costInfo() {
-    var st = settings(), n = st.costWindowDays, recs = S.get().records;
-    var m = C.measuredCosts(recs, st, n ? C.dateMinus(today(), n - 1) : '0000-00-00', today());
-    var all = n ? C.measuredCosts(recs, st, '0000-00-00', today()) : m;
-    var bySku = {}, known = {};
-    st.products.forEach(function (p) {
-      p.skus.forEach(function (s) {
-        var v = m.bySku[s.id];
-        if (v === null || v === undefined) v = all.bySku[s.id];
-        known[s.id] = v !== null && v !== undefined;
-        bySku[s.id] = known[s.id] ? v : 0;
-      });
-    });
-    return { bySku: bySku, known: known, enough: m.enough, m: m };
+  // ---------- 预估利润：按「成本大概占几成」估，没说过就不估 ----------
+  function costPct() { return C.costPct(settings()); }
+  /** 预估利润后面的小感叹号写什么 */
+  function costRule() {
+    var c = settings().costPct, p = costPct();
+    if (p === null) return '';
+    return '预估利润 = 营收 ×（100% − 成本占 ' + p + '%）。这个 ' + p + '% 是' + (c.by === 'ai' ? '小管家看着账本估的' : '你自己填的') +
+      (c.why ? '：' + c.why : '') + '。只是个大概数，点那个数字可以改。';
   }
+  /** 显示预估利润的地方都用它：估过就是「约¥122」，没估过就是「估一下」，点了都能改 */
+  function profitHtml(revenueFen) {
+    var v = C.estProfit(revenueFen, settings());
+    return '<button type="button" class="est-btn' + (v === null ? ' none' : '') + '" data-cost="1" aria-label="' + (v === null ? '还没估过成本，点一下估一下' : '预估利润大约 ' + yuan(v) + '，点一下改成本占几成') + '">' +
+      (v === null ? '估一下' : '<i>约¥</i>' + C.fmt(Math.round(v / 100) * 100)) + '</button>';
+  }
+  /** 成本大概占几成：自己填，或者让小管家看着账本估 */
+  function openCost() {
+    var c = settings().costPct, cur = costPct();
+    var t = C.summarizeRange(S.get().records, settings(), '0000-00-00', today()).totals;
+    var real = t.revenueFen > 0 && t.purchaseFen > 0 ? Math.round(t.purchaseFen * 100 / t.revenueFen) : null;
+    openSheet(
+      '<h3>成本大概占几成？</h3>' +
+      '<div class="hint" style="margin-bottom:10px">每收 100 元，肉、粉、调料、煤气这些大概要花多少？凭感觉填就行。</div>' +
+      '<div class="chips" id="cpChips">' + [30, 40, 50, 60, 70].map(function (v) {
+        return '<button type="button" data-cp="' + v + '"' + (v === cur ? ' class="on"' : '') + '>' + v + ' 元</button>';
+      }).join('') + '</div>' +
+      '<div class="field"><label for="cpInput">或者自己填（元）</label><input id="cpInput" inputmode="numeric" autocomplete="off" placeholder="例如 45" value="' + (cur === null ? '' : cur) + '"></div>' +
+      '<div class="cp-note" id="cpNote"></div>' +
+      '<button type="button" class="btn btn-soft big wide" id="cpAi">' + I.svg('spark', 20) + '让小管家看着账本估</button>' +
+      '<div class="inline2" style="margin-top:10px"><button class="btn btn-ghost big" id="cpCancel">取消</button><button class="btn btn-red big" id="cpOk">就按这个</button></div>' +
+      (cur === null ? '' : '<button class="link-btn wide-link muted-link" id="cpOff">不估了，只看营收</button>')
+    );
+    var inp = $('cpInput');
+    function note() {
+      var v = parseInt(inp.value, 10);
+      $('cpNote').innerHTML = (v >= 0 && v <= 100 ? '收 ¥100，大概赚 <b>¥' + (100 - v) + '</b>。' : '') +
+        (real === null ? '' : '从开张到现在，买材料花的是收的 ' + real + '%' + (real > 60 ? '（刚开张囤货多，会偏高）' : '') + '。');
+      $('cpChips').querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', Number(b.dataset.cp) === v); });
+    }
+    inp.oninput = note; note();
+    $('cpChips').onclick = function (e) { var b = e.target.closest('[data-cp]'); if (!b) return; inp.value = b.dataset.cp; note(); };
+    $('cpCancel').onclick = closeSheet;
+    $('cpAi').onclick = function () { closeSheet(); window.AI.open({ ask: '帮我看着账本估一下，成本大概占几成？' }); };
+    if ($('cpOff')) $('cpOff').onclick = function () { setCost(null); closeSheet(); toast('好的，只看营收'); window.App.refresh(); };
+    $('cpOk').onclick = function () {
+      var v = parseInt(inp.value, 10);
+      if (!(v >= 0 && v <= 100)) { toast('请填 0 到 100 之间的数'); inp.focus(); return; }
+      if (!c || c.pct !== v) setCost(v, 'me');
+      closeSheet(); toast('好的，按成本占 ' + v + '% 估'); window.App.refresh();
+    };
+  }
+  function setCost(pct, by, why) {
+    if (pct === null || pct === undefined) delete settings().costPct;
+    else { settings().costPct = { pct: pct, by: by || 'me', ts: Date.now() }; if (why) settings().costPct.why = String(why).slice(0, 80); }
+    S.save();
+  }
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-cost]')) openCost(); });
 
   /** 小感叹号：点一下，在它下面弹出白底说明框；点框外面任何地方就关掉 */
   function tip() {
@@ -221,14 +258,13 @@
   function renderToday() {
     var bd = bizToday(), p = bd.split('-'), d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
     $('todayLabel').textContent = (d.getMonth() + 1) + '月' + d.getDate() + '日 周' + '日一二三四五六'.charAt(d.getDay());
-    var ci = costInfo();
-    var day = C.summarizeDay(S.get().records, bd, settings(), { costBySku: ci.bySku, now: Date.now() });
+    var day = C.summarizeDay(S.get().records, bd, settings(), { now: Date.now() });
     renderBanner();
     renderPurchaseButtons();
     St.renderBar();
     renderQuick(day);
-    renderRecords();
-    renderBoard(day, ci);
+    renderRecords(day);
+    renderBoard(day);
     renderStock();
     renderPurchases();
     St.askStale(false);
@@ -236,7 +272,7 @@
 
   // 首页顶上的备份提醒：晚上 6 点后今天记过账还没备份，或者 7 天没备份，就出来
   function renderBanner() {
-    var box = $('backupBanner'), now = new Date(), td = today();
+    var box = $('backupBanner'), now = new Date(), td = bizToday();
     // 出摊中不出来，免得把卖货按钮挤下去；收摊后再提醒
     if (St.current()) { box.hidden = true; box.innerHTML = ''; return; }
     var ts = S.get().lastBackupTs;
@@ -246,7 +282,7 @@
     var hasToday = S.get().records.some(function (r) {
       return !r.deleted && r.date === td && (r.type === 'sale' || r.type === 'extra' || r.type === 'stock' || r.type === 'purchase');
     });
-    var evening = hasToday && now.getHours() >= 18 && !doneToday;
+    var evening = hasToday && (now.getHours() >= 18 || td !== today()) && !doneToday;
     var show = (evening || needBackup()) && state.bannerOff !== td;
     if (!show) { box.hidden = true; box.innerHTML = ''; return; }
     var d = daysSinceBackup();
@@ -291,26 +327,12 @@
   }
   function moneyB(fen) { return (fen < 0 ? '−' : '') + '<i>¥</i>' + C.fmt(Math.abs(fen)); }
 
-  function renderBoard(day, ci) {
-    var st = settings();
-    var p = C.progress(day, st, ci.bySku);
-    var est = p.mode === 'est';
-    var spent = est ? day.fixedFen + day.estCostFen : day.purchaseFen + day.fixedFen;
-    var mu = mainUnit();
-    var loss = p.profitFen < 0;
-    var g = p.goal;
+  function renderBoard(day) {
+    var st = settings(), mu = mainUnit();
+    var g = C.progress(day, st);
     var justReached = g && g.reached && state.lastGoalReached === false;
 
-    // 估算时的说明（点小感叹号看）
-    var estTip = '';
-    if (est) {
-      var why = '今天还没记买东西，花出去的钱是按账本算出的单份成本估的（卖出份数 × 单份成本）。今天买了东西，在下面记一笔，就变成真实数字。';
-      if (!ci.known[st.mainSkuId]) why += TIP_NODATA;
-      else if (!ci.enough) why += TIP_SHORT;
-      estTip = '<span class="tag-est">估</span>' + tip(why);
-    }
-
-    // ===== 红顶：今天赚了多少 + 目标环 + 三个数 =====
+    // ===== 红顶：今天营收（最大）+ 目标环；下面三个数，预估利润放最后 =====
     var ringHtml;
     if (!g) {
       ringHtml = '<button type="button" class="h-ring none" data-goal="1" aria-label="还没设今天的目标，点一下设一个">' + ring(0, 80, 7, true) +
@@ -323,17 +345,16 @@
       ringHtml = '<button type="button" class="h-ring" data-goal="1" aria-label="今天目标完成 ' + pc + '%，点一下改目标">' + ring(g.ratio, 80, 7) +
         '<span class="r-in"><b>' + pc + '<small>%</small></b><small>目标</small></span></button>';
     }
-    var hourly = p.profitFen > 0 && day.hours >= 0.5;
-    var third = hourly
-      ? '<small>时薪' + (est ? '约' : '') + '</small><b><i>¥</i>' + C.fmt(Math.round(p.profitFen / day.hours)) + '</b>'
-      : '<small>卖了</small><b>' + day.totalItems + '<i class="u">份</i></b>';
+    var hourly = day.revenueFen > 0 && day.hours >= 0.5;
+    var totTip = day.total ? '<span class="tag-est">登记的</span>' + tip('这是你登记的「今天一共收了」' + yuan(day.total.amountFen) + '。' +
+      (day.revenueFen !== day.total.amountFen ? '登记完又接着卖了 ' + yuan(day.revenueFen - day.total.amountFen) + '，加在一起。' : '之前一碗一碗点的、补记的都包在里面了，不会重复算。')) : '';
     $('hero').innerHTML = '<div class="hero"><div class="h-l">' +
-      '<div class="h-lbl">' + (loss ? '今天暂时亏' : '今天赚了') + estTip + '</div>' +
-      '<div class="h-num">' + bigMoney(p.profitFen) + '</div></div>' + ringHtml + '</div>' +
+      '<div class="h-lbl">今天营收' + totTip + '</div>' +
+      '<div class="h-num">' + bigMoney(day.revenueFen) + '</div></div>' + ringHtml + '</div>' +
       '<div class="h-stats">' +
-      '<div><small>收回来</small><b><i>¥</i>' + C.fmt(day.revenueFen) + '</b></div>' +
-      '<div><small>花出去' + (est ? '<span class="tag-est s">估</span>' : '') + '</small><b><i>¥</i>' + C.fmt(spent) + '</b></div>' +
-      '<div>' + third + '</div></div>';
+      '<div><small>卖了</small><b>' + day.totalItems + '<i class="u">份</i></b></div>' +
+      '<div><small>买材料</small><b><i>¥</i>' + C.fmt(day.purchaseFen + day.fixedFen) + '</b></div>' +
+      '<div><small>预估利润' + tip(costRule()) + '</small><b>' + profitHtml(day.revenueFen) + '</b></div></div>';
 
     // ===== 卖了多少：每个商品一个大数，单位跟着商品走（碗、笼、个） =====
     var rows = [], seen = {};
@@ -355,7 +376,7 @@
     // 目标：碗里的汤跟着涨，满了冒热气、盖个「达成」章（整块可以点，点了改目标）
     if (!g) {
       html += '<button class="goal-box empty-goal" data-goal="1"><span class="gb-art">' + I.bowl(0, 'flat', 52) + '</span>' +
-        '<span class="gb-txt"><b>设个今天的目标</b><small>卖得越多，碗里的汤越满</small></span>' + I.svg('down', 18) + '</button>';
+        '<span class="gb-txt"><b>设个今天的目标</b><small>收得越多，碗里的汤越满</small></span>' + I.svg('down', 18) + '</button>';
     } else {
       var targetText = g.type === 'bowls' ? g.target + ' ' + esc(mu) : yuan(g.targetFen);
       var head = '<span class="goal-head"><span class="gt">今天目标 ' + targetText +
@@ -363,7 +384,7 @@
       if (g.reached) {
         var more = g.type === 'bowls' ? g.done - g.target : -g.gapFen;
         var sub = more > 0
-          ? (g.type === 'bowls' ? '已经多卖了 <b>' + more + '</b> ' + esc(mu) + '，' : '已经多赚了 <b>' + yuan(more) + '</b>，') + CHEERS[new Date().getDate() % CHEERS.length]
+          ? (g.type === 'bowls' ? '已经多卖了 <b>' + more + '</b> ' + esc(mu) + '，' : '已经多收了 <b>' + yuan(more) + '</b>，') + CHEERS[new Date().getDate() % CHEERS.length]
           : CHEERS[new Date().getDate() % CHEERS.length];
         html += '<button class="goal-box done' + (justReached ? ' pop' : '') + '" data-goal="1"><span class="gb-art">' + I.bowl(1, 'happy', 78) +
           '<span class="stamp">达成</span></span><span class="gb-txt">' + head +
@@ -381,12 +402,12 @@
 
     // 今天出了哪几趟：先一条时间线（几点在摆、几点卖得多），下面每趟一行（点了能改时间、地点）
     if (day.trips.length) {
-      // 不到 1 小时写“共 20 分”；不到半小时不算时薪（刚出摊几分钟，除出来的数没意义）
+      // 不到 1 小时写“共 20 分”；不到半小时不算每小时收多少（刚出摊几分钟，除出来的数没意义）
       var mins = day.trips.reduce(function (n, t) { return n + C.tripMinutes(t, Date.now()); }, 0);
       var hrs = day.hours > 0 ? '共 ' + (day.hours < 1 ? Math.round(mins) + ' 分钟' : day.hours + ' 小时') +
-        (hourly ? ' · 时薪' + (est ? '约 ' : ' ') + '<b>' + yuan(Math.round(p.profitFen / day.hours)) + '</b>' : '') : '';
+        (hourly ? ' · 每小时收 <b>' + yuan(Math.round(day.revenueFen / day.hours / 100) * 100) + '</b>' : '') : '';
       html += '<div class="card trips-card"><div class="card-title">今天出摊' +
-        tip('点「开始出摊」「收摊」自动记时间，出摊时长 = 每一趟的收摊时间 − 出摊时间，加起来。时薪 = 今天赚的 ÷ 出摊时长。上面的小柱子是每一小段时间卖了几份：刚出摊时 15 分钟一根，摆久了半小时、一小时一根（补记的没有钟点，不画）。点某一趟可以改时间和地点。') +
+        tip('点「开始出摊」「收摊」自动记时间，出摊时长 = 每一趟的收摊时间 − 出摊时间，加起来。每小时收 = 今天营收 ÷ 出摊时长。上面的小柱子是每一小段时间卖了几份：刚出摊时 15 分钟一根，摆久了半小时、一小时一根（补记的没有钟点，不画）。点某一趟可以改时间和地点。') +
         '<small>' + hrs + '</small></div>' + St.timeline(day.trips, bizToday()) + St.tripRows(day.trips) + '</div>';
     }
     $('board').innerHTML = html;
@@ -409,21 +430,21 @@
   function openGoalSheet() {
     var st = settings();
     var day = C.summarizeDay(S.get().records, bizToday(), st);
-    var cur = day.goal || st.goal || { type: 'profit' };
-    var g = { type: cur.type || 'profit', profitFen: cur.profitFen || 0, bowls: cur.bowls || 0 };
+    var cur = C.goalOf(day.goal) || C.goalOf(st.goal) || { type: 'revenue' };
+    var g = { type: cur.type, revenueFen: cur.revenueFen || 0, bowls: cur.bowls || 0 };
     var everyday = false;
     var mu = mainUnit();
 
     function draw() {
       var isB = g.type === 'bowls';
-      var quick = isB ? [30, 50, 80, 100, 150] : [100, 200, 300, 500, 800];
+      var quick = isB ? [30, 50, 80, 100, 150] : [300, 500, 800, 1000, 1500];
       openSheet(
         '<h3>今天的目标</h3>' +
         '<div class="mode-switch">' +
-        '<button data-gt="profit"' + (!isB ? ' class="on"' : '') + '>赚多少钱</button>' +
+        '<button data-gt="revenue"' + (!isB ? ' class="on"' : '') + '>收多少钱</button>' +
         '<button data-gt="bowls"' + (isB ? ' class="on"' : '') + '>卖多少' + esc(mu) + '</button></div>' +
-        '<div class="field"><label>' + (isB ? '目标' + esc(mu) + '数（' + esc(mainProductName()) + '，各规格合计）' : '目标利润（元）') + '</label>' +
-        '<input id="goalInput" inputmode="' + (isB ? 'numeric' : 'decimal') + '" value="' + (isB ? (g.bowls || '') : yuanInput(g.profitFen)) + '" autocomplete="off"></div>' +
+        '<div class="field"><label>' + (isB ? '目标' + esc(mu) + '数（' + esc(mainProductName()) + '，各规格合计）' : '今天想收多少（元）') + '</label>' +
+        '<input id="goalInput" inputmode="' + (isB ? 'numeric' : 'decimal') + '" value="' + (isB ? (g.bowls || '') : yuanInput(g.revenueFen)) + '" autocomplete="off"></div>' +
         '<div class="chips">' + quick.map(function (v) { return '<button data-q="' + v + '">' + (isB ? v + ' ' + esc(mu) : '¥' + v) + '</button>'; }).join('') + '</div>' +
         '<button class="toggle' + (everyday ? ' on' : '') + '" id="goalEveryday"><span class="box"></span>以后每天都用这个目标</button>' +
         '<div class="inline2" style="margin-top:12px">' +
@@ -434,7 +455,7 @@
       var input = $('goalInput');
       input.oninput = function () {
         if (isB) g.bowls = parseInt(this.value, 10) || 0;
-        else { var f = C.toFen(this.value); g.profitFen = isNaN(f) ? 0 : f; }
+        else { var f = C.toFen(this.value); g.revenueFen = isNaN(f) ? 0 : f; }
       };
       $('sheet').querySelectorAll('[data-gt]').forEach(function (b) {
         b.onclick = function () { g.type = b.dataset.gt; draw(); };
@@ -442,7 +463,7 @@
       $('sheet').querySelectorAll('[data-q]').forEach(function (b) {
         b.onclick = function () {
           var v = Number(b.dataset.q);
-          if (isB) g.bowls = v; else g.profitFen = v * 100;
+          if (isB) g.bowls = v; else g.revenueFen = v * 100;
           input.value = String(v);
         };
       });
@@ -453,10 +474,10 @@
         closeSheet(); toast('已用回每日目标'); renderToday();
       };
       $('goalOk').onclick = function () {
-        if ((isB && !(g.bowls > 0)) || (!isB && !(g.profitFen > 0))) { toast('请填一个大于 0 的目标'); return; }
-        if (everyday) { st.goal = { type: g.type, profitFen: g.profitFen, bowls: g.bowls }; S.save(); }
+        if ((isB && !(g.bowls > 0)) || (!isB && !(g.revenueFen > 0))) { toast('请填一个大于 0 的目标'); return; }
+        if (everyday) { st.goal = { type: g.type, revenueFen: g.revenueFen, bowls: g.bowls }; S.save(); }
         // 今天也记一条，盖掉之前“只限今天”的目标
-        S.add({ type: 'goal', date: bizToday(), goalType: g.type, profitFen: g.profitFen, bowls: g.bowls });
+        S.add({ type: 'goal', date: bizToday(), goalType: g.type, revenueFen: g.revenueFen, bowls: g.bowls });
         if (everyday) S.get().records.forEach(function (r) {
           if (!r.deleted && r.type === 'goal' && r.date === bizToday()) S.remove(r.id);
         });
@@ -599,7 +620,7 @@
     if (kind === 'tap') justId = null;
     var rec = S.add(Object.assign({
       type: 'sale', productId: product.id, productName: product.name, skuId: sku.id, skuName: sku.name,
-      qty: qty, priceFen: sku.priceFen, costFen: costInfo().bySku[sku.id] || 0
+      qty: qty, priceFen: sku.priceFen
     }, f.fields));
     if (kind === 'tap' && rec) justId = rec.id;
     buzz();
@@ -625,24 +646,87 @@
       setTimeout(function () { if (fly.parentNode) fly.parentNode.removeChild(fly); }, 800);
     }
     if (res && res.auto) St.autoToast(res.trip, '+1 ' + label(f.product, f.sku));
+    else if (res && res.late) St.lateToast(justId, '+1 ' + label(f.product, f.sku));
     else toast('+1 ' + label(f.product, f.sku));
   });
 
-  $('btnExtra').addEventListener('click', function () {
+  // ----- 登记总收款：今天一共收了多少（一天一个数，再登记就是改它） -----
+  /** 存「一共收了」。返回 { id, old }：old 是原来登记过的数（没有就是 null），撤销用 */
+  function saveTotal(date, fen) {
+    var cur = C.dayTotal(S.get().records, date), now = Date.now(), live = date === bizToday();
+    if (cur) {
+      var old = { amountFen: cur.amountFen, at: cur.at, noTime: cur.noTime };
+      S.update(cur.id, { amountFen: fen, at: live ? now : undefined, noTime: live ? undefined : true });
+      return { id: cur.id, old: old };
+    }
+    var rec = { type: 'extra', total: true, date: date, session: C.periodOf(now, settings().periods), amountFen: fen };
+    if (live) rec.at = now; else { rec.noTime = true; rec.session = 'pm'; }
+    return { id: S.add(rec).id, old: null };
+  }
+  function undoTotal(r) { if (r.old) S.update(r.id, r.old); else S.remove(r.id); }
+  /** 这一天一笔一笔记的有多少：份数和钱 */
+  function tapped(date) {
+    var d = C.summarizeDay(S.get().records.filter(function (r) { return !r.total; }), date, settings(), { now: Date.now() });
+    return { n: d.totalItems, fen: d.revenueFen };
+  }
+  /** 填的总数和点的差多少，说一句大白话 */
+  function totalNote(fen, t) {
+    if (!(fen > 0) || !t.fen) return '';
+    var diff = fen - t.fen;
+    return diff === 0 ? '和点的一样，正好' : diff > 0 ? '比点的多 <b>' + yuan(diff) + '</b>，当作没点上的，会补进去'
+      : '比点的少 <b class="down">' + yuan(-diff) + '</b>：看看是不是漏了现金，或者点多了';
+  }
+  function openTotal(date) {
+    date = date || bizToday();
+    var live = date === bizToday(), t = tapped(date), cur = C.dayTotal(S.get().records, date);
+    var day = live ? '今天' : Number(date.slice(5, 7)) + '月' + Number(date.slice(8)) + '日';
+    openSheet(
+      '<h3>' + day + '一共收了多少？</h3>' +
+      '<div class="money-in big-in"><span>¥</span><input id="totInput" inputmode="decimal" autocomplete="off" aria-label="一共收了多少元" placeholder="' + (t.fen ? C.fmt(t.fen) : '0') + '" value="' + (cur ? C.fmt(cur.amountFen) : '') + '"></div>' +
+      '<div class="tot-note" id="totNote"></div>' +
+      '<div class="hint">看一眼收款记录里今天的总数，加上收的现金，填一个数就行。一碗一碗点过的已经包在里面，不会重复算。' +
+        (live && St.current() ? '登记完再点「+1」，会接着往上加。' : '') + '</div>' +
+      '<button type="button" class="btn btn-soft wide" id="totShot">' + I.svg('receipt', 20) + '发收款截图，让小管家看</button>' +
+      '<div class="inline2" style="margin-top:10px"><button class="btn btn-ghost big" id="totCancel">取消</button><button class="btn btn-red big" id="totOk">记上</button></div>' +
+      (cur ? '<button class="link-btn wide-link muted-link" id="totDel">不要这个总数了，按点的算</button>'
+        : '<button class="link-btn wide-link muted-link" id="totMore">不是总数，只是另外多收的一笔</button>')
+    );
+    var inp = $('totInput');
+    function note() {
+      var fen = C.toFen(inp.value), more = totalNote(fen, t);
+      $('totNote').innerHTML = (t.fen ? '一笔一笔记的有 ' + (t.n ? t.n + ' 份，' : '') + yuan(t.fen) : day + '还没一笔一笔记过') + (more ? '<br>' + more : '');
+    }
+    inp.oninput = note; note();
+    setTimeout(function () { inp.focus(); }, 50);
+    $('totCancel').onclick = closeSheet;
+    $('totShot').onclick = function () { closeSheet(); window.AI.open({ shot: true }); };
+    if ($('totDel')) $('totDel').onclick = function () { closeSheet(); delRecord(cur.id); };
+    if ($('totMore')) $('totMore').onclick = openMore;
+    $('totOk').onclick = function () {
+      var fen = C.toFen(inp.value);
+      if (isNaN(fen) || fen <= 0) { toast('请填一个大于 0 的金额'); inp.focus(); return; }
+      var r = saveTotal(date, fen);
+      closeSheet(); window.App.refresh();
+      toast(day + '营收 ' + yuan(fen), 5000, { label: '撤销', fn: function () { undoTotal(r); window.App.refresh(); } });
+    };
+  }
+  /** 另外多收的一笔：没点的现金、卖了别的 */
+  function openMore() {
     openAmountSheet({
-      title: '直接登记营业额',
-      hint: '忘了点、或者卖了别的，直接填金额，会加进今天的营业额。',
+      title: '另外多收的一笔',
+      hint: '忘了点、或者卖了别的，直接填金额，会加进今天的营收。',
       when: true,
       onSave: function (fen, when) {
         var f = St.saleFields(when, 'extra');
         if (f.error) { toast(f.error); return false; }
         S.add(Object.assign({ type: 'extra', amountFen: fen }, f.fields));
         renderToday();
-        if (f.auto) St.autoToast(f.trip, '已登记营业额 ' + yuan(fen));
-        else toast('已登记营业额 ' + yuan(fen) + St.whenText(when));
+        if (f.auto) St.autoToast(f.trip, '已加上 ' + yuan(fen));
+        else toast('已加上 ' + yuan(fen) + St.whenText(when));
       }
     });
-  });
+  }
+  $('btnExtra').addEventListener('click', function () { openTotal(); });
 
   // ----- 一次记好几份：三个滚动轮 -----
   var ITEM_H = 56;
@@ -782,16 +866,58 @@
     renderToday();
   });
 
-  // ----- 采购 -----
+  // ----- 买东西：只记买了什么、多少钱 -----
+  function norm(name) { return String(name || '').replace(/\s+/g, ''); }
+  /** 常买的材料（最近、买得多的在前），点一下只用填多少钱。一样都没买过时给几个常见的 */
+  function quickBuys(max) {
+    var by = {}, list = [];
+    S.get().records.forEach(function (r) {
+      if (r.deleted || r.type !== 'purchase' || r.oneTime || !norm(r.note) || norm(r.note).length > 8) return;
+      var k = norm(r.note), x = by[k];
+      if (!x) { x = by[k] = { name: k, cat: r.category, n: 0, ts: 0 }; list.push(x); }
+      x.n++; x.ts = Math.max(x.ts, r.ts || 0); x.cat = r.category;
+    });
+    var cut30 = Date.now() - 30 * 86400000;
+    list.sort(function (a, b) { return (b.ts > cut30 ? b.n : 0) - (a.ts > cut30 ? a.n : 0) || b.ts - a.ts; });
+    var out = customCats('buy').map(function (c) { return { name: c[1], cat: c[0] }; });   // 以前自己加过的分类也放进来
+    list.concat(['猪肉', '粉面', '煤气', '调料', '打包盒'].map(function (n) { return { name: n, cat: '' }; })).forEach(function (x) {
+      if (out.length < max && !out.some(function (y) { return y.name === x.name; })) out.push(x);
+    });
+    return out;
+  }
+  /** 买的东西用什么图标：自己加过的分类用自己挑的，其他按名字猜 */
+  function buyIcon(r) {
+    var c = customCats('buy', true).filter(function (x) { return x[0] === r.category; })[0];
+    if (c) return c[2];
+    if (r.oneTime) return 'store';
+    var g = r.note ? C.guessCat(r.note) : r.category;
+    if (g === 'other' && r.category !== 'other') g = r.category;
+    return g === 'other' ? 'bag' : buyCat(g)[2];
+  }
+  /** 三天内有没有记过一模一样的（名字、金额都一样）：可能是同一笔 */
+  function dupBuy(name, fen, date, exceptId) {
+    var k = norm(name), at = C.tsAt(date, '12:00');
+    return S.get().records.filter(function (r) {
+      return !r.deleted && r.type === 'purchase' && r.id !== exceptId && r.amountFen === fen && norm(r.note || catName(r.category)) === k &&
+        Math.abs(C.tsAt(r.date, '12:00') - at) <= 3 * 86400000;
+    }).pop() || null;
+  }
+  /** 存一笔买的东西。kind：'once' 工具大件 / 'use' 材料 / 不填就按名字猜 */
+  function addBuy(o) {
+    var name = String(o.note || '').trim(), once = o.kind ? o.kind === 'once' : C.isTool(name);
+    return S.add({ type: 'purchase', date: o.date || bizToday(), category: o.cat || C.guessCat(name), amountFen: o.fen, note: name, oneTime: once });
+  }
+  var KIND_TIP = '材料是用完就没了的（肉、粉、碗、煤气）；工具大件是买一次能用很久的（锅、桌椅、车）。按名字自动分，分错了点一下就换。工具大件只算进「回本进度」，不算进每天买材料的钱。';
+
   function renderPurchaseButtons() {
-    $('purchaseButtons').innerHTML = buyCats().map(function (c) {
-      return '<button class="cat" data-cat="' + esc(c[0]) + '"><span class="ci">' + I.cat(c[2], 36) + '</span>' + esc(c[1]) + '</button>';
-    }).join('') + '<button class="cat cat-add" data-addcat="1" aria-label="自己加一个分类"><span class="ci">' + I.svg('plus', 28) + '</span>添加</button>';
+    $('purchaseButtons').innerHTML = '<button type="button" class="btn btn-soft wide" id="btnBuy">' + I.svg('plus', 20, 2.4) + '记一笔买的</button>' +
+      '<div class="buy-quick"><span>常买的</span>' + quickBuys(6).map(function (x) {
+        return '<button type="button" data-bq="' + esc(x.name) + '" data-cat="' + esc(x.cat || '') + '">' + I.cat(buyIcon({ note: x.name, category: x.cat || 'other' }), 20) + esc(x.name) + '</button>';
+      }).join('') + '</div>';
   }
   $('purchaseButtons').addEventListener('click', function (e) {
-    if (e.target.closest('[data-addcat]')) { openCatEditor('buy', function () { renderToday(); }); return; }
-    var b = e.target.closest('[data-cat]'); if (!b) return;
-    openPurchaseSheet(b.dataset.cat);
+    if (e.target.closest('#btnBuy')) { openPurchaseSheet(); return; }
+    var b = e.target.closest('[data-bq]'); if (b) openPurchaseSheet({ name: b.dataset.bq, cat: b.dataset.cat });
   });
 
   // ----- 自己加分类：起个名字、挑个图标 -----
@@ -859,62 +985,49 @@
     draw();
   }
 
-  function openPurchaseSheet(cat) {
-    var st = settings();
-    var name = catName(cat);
-    var isOther = cat === 'other';
-    // 肉和粉默认算给主打商品，其他默认“通用”（大家分摊）
-    var mainF = C.findSku(st, st.mainSkuId);
-    var forPid = (cat === 'meat' || cat === 'noodle') && mainF ? mainF.product.id : '';
-    // 以前在“其他”里填过的物品，做成快捷按钮
-    var recent = [];
-    if (isOther) {
-      S.get().records.slice().reverse().forEach(function (r) {
-        if (!r.deleted && r.type === 'purchase' && r.category === 'other' && r.note && recent.indexOf(r.note) < 0 && recent.length < 6) recent.push(r.note);
-      });
-    }
+  function openPurchaseSheet(pre) {
+    pre = pre || {};
+    var kind = null;     // 自己点过「材料 / 工具大件」才有值，没点过就跟着名字猜
     openSheet(
-      '<h3>记一笔：' + name + (cat === 'gas' ? tip('燃气一罐能用好几天，在买的那天记一次就行，选「通用」，账本会自动分摊到每份的成本里。') : '') + '</h3>' +
-      '<div class="field"><label>' + (isOther ? '买了什么' : '备注（可不填）') + '</label>' +
-      '<input type="text" id="noteInput" placeholder="' + (isOther ? '例如 一次性筷子' : '例如 猪后腿 5 斤') + '" autocomplete="off"></div>' +
-      (recent.length ? '<div class="chips">' + recent.map(function (n) { return '<button data-note="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>' : '') +
-      '<div class="field"><label>金额（元）</label><input id="amtInput" inputmode="decimal" placeholder="例如 85.5" autocomplete="off"></div>' +
-      '<div class="chips">' + [10, 20, 50, 100, 200].map(function (v) { return '<button data-add="' + v + '">+' + v + '</button>'; }).join('') +
-      '<button data-add="0">清空</button></div>' +
-      '<div class="field"><label>给哪个商品买的' + tip('选了商品，这笔钱只算进它的成本；「通用」按营业额比例分给所有商品；「一次性成本」是摊车、广告这类，不算进当天利润和单份成本，只算进账本总账和回本进度。') + '</label><div class="chips" id="forChips">' +
-        '<button data-for=""' + (forPid === '' ? ' class="on"' : '') + '>通用（大家分摊）</button>' +
-        st.products.map(function (p) { return '<button data-for="' + p.id + '"' + (forPid === p.id ? ' class="on"' : '') + '>' + esc(p.name) + '</button>'; }).join('') +
-        '<button data-for="__once" class="once">一次性成本</button>' +
-        '</div></div>' +
+      '<h3>记一笔买的</h3>' +
+      '<div class="field"><label for="noteInput">买了什么</label>' +
+      '<input type="text" id="noteInput" maxlength="40" placeholder="例如 猪肉 5 斤" autocomplete="off" value="' + esc(pre.name || '') + '"></div>' +
+      '<div class="field"><label for="amtInput">多少钱（元）</label><input id="amtInput" inputmode="decimal" placeholder="例如 85.5" autocomplete="off"></div>' +
+      '<div class="buy-kind" id="buyKind" role="radiogroup" aria-label="材料还是工具大件"><button type="button" data-kind="use" role="radio">材料</button><button type="button" data-kind="once" role="radio">工具大件</button>' + tip(KIND_TIP) + '</div>' +
+      '<div class="dup-note" id="dupNote" hidden></div>' +
       '<div class="inline2" style="margin-top:12px">' +
       '<button class="btn btn-ghost big" id="amtCancel">取消</button>' +
       '<button class="btn btn-red big" id="amtOk">记上</button></div>'
     );
-    var input = $('amtInput'), note = $('noteInput');
-    setTimeout(function () { (isOther ? note : input).focus(); }, 50);
-    $('sheet').querySelectorAll('[data-note]').forEach(function (b) { b.onclick = function () { note.value = b.dataset.note; input.focus(); }; });
-    $('sheet').querySelectorAll('[data-add]').forEach(function (b) {
-      b.onclick = function () {
-        var add = Number(b.dataset.add), cur = C.toFen(input.value);
-        input.value = add === 0 ? '' : C.fmt((isNaN(cur) ? 0 : cur) + add * 100);
-      };
-    });
-    $('forChips').onclick = function (e) {
-      var b = e.target.closest('[data-for]'); if (!b) return;
-      forPid = b.dataset.for;
-      this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
-    };
+    var input = $('amtInput'), note = $('noteInput'), asked = '';
+    function now() { return kind || (C.isTool(note.value) ? 'once' : 'use'); }
+    function mark() {
+      var k = now();
+      $('buyKind').querySelectorAll('[data-kind]').forEach(function (b) { var on = b.dataset.kind === k; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+    }
+    mark();
+    setTimeout(function () { (pre.name ? input : note).focus(); }, 50);
+    function reset() { if (asked) { asked = ''; $('dupNote').hidden = true; $('amtOk').textContent = '记上'; } }
+    note.oninput = function () { mark(); reset(); };
+    input.oninput = reset;
+    $('buyKind').onclick = function (e) { var b = e.target.closest('[data-kind]'); if (b) { kind = b.dataset.kind; mark(); } };
     $('amtCancel').onclick = closeSheet;
     $('amtOk').onclick = function () {
       var fen = C.toFen(input.value), n = note.value.trim();
-      if (isOther && !n) { toast('请写一下买了什么'); note.focus(); return; }
-      if (isNaN(fen) || fen <= 0) { toast('请填一个大于 0 的金额'); return; }
-      var pr = st.products.filter(function (p) { return p.id === forPid; })[0];
-      var once = forPid === '__once';
-      S.add({ type: 'purchase', date: bizToday(), category: cat, amountFen: fen, note: n,
-              productId: pr ? pr.id : '', productName: pr ? pr.name : '', oneTime: once });
+      if (!n) { toast('写一下买了什么'); note.focus(); return; }
+      if (isNaN(fen) || fen <= 0) { toast('请填一个大于 0 的金额'); input.focus(); return; }
+      // 三天内记过一模一样的：先问一句，再点一次才记
+      var d = dupBuy(n, fen, bizToday()), key = norm(n) + fen;
+      if (d && asked !== key) {
+        asked = key;
+        $('dupNote').hidden = false;
+        $('dupNote').innerHTML = '<b>' + (d.date === bizToday() ? '今天' : Number(d.date.slice(5, 7)) + '月' + Number(d.date.slice(8)) + '日') + '已经记过「' + esc(norm(n)) + '」' + yuan(fen) + '</b>是同一笔就点取消，不用再记。';
+        this.textContent = '又买了，记上';
+        return;
+      }
+      var rec = addBuy({ note: n, fen: fen, kind: kind, cat: pre.name && norm(n) === norm(pre.name) ? pre.cat : '' });
       closeSheet();
-      toast('已记：' + name + (n ? '·' + n : '') + ' ' + yuan(fen) + (once ? '（一次性）' : ''));
+      toast('已记：' + n + ' ' + yuan(fen) + (rec.oneTime ? '（工具大件）' : ''), 4000, { label: '撤销', fn: function () { S.remove(rec.id); renderToday(); } });
       renderToday();
     };
   }
@@ -924,7 +1037,7 @@
     return c ? c[1] : cat;
   }
   function purchaseText(r) {
-    return catName(r.category) + (r.note ? '·' + r.note : '');
+    return r.note || catName(r.category);
   }
 
   // 列表：最近 3 条直接显示，其余的折叠起来，点一下展开/收起
@@ -944,27 +1057,24 @@
   function renderPurchases() {
     var list = S.get().records.filter(function (r) { return !r.deleted && r.type === 'purchase' && r.date === bizToday(); }).reverse();
     var box = $('purchaseList'), sumEl = $('buySum');
-    if (!list.length) { sumEl.textContent = '点图标记一笔'; box.innerHTML = '<div class="empty">买了肉、粉这些，点上面的图标记一笔</div>'; return; }
+    if (!list.length) { sumEl.textContent = ''; box.innerHTML = '<div class="empty">今天还没记买东西</div>'; return; }
     var total = 0, once = 0;
     var items = list.map(function (r) {
       if (r.oneTime) once += r.amountFen; else total += r.amountFen;
-      var c = buyCat(r.category);
       return '<button type="button" class="list-item tap" data-buy="' + r.id + '" aria-label="' + esc(purchaseText(r)) + ' ' + yuan(r.amountFen) + '，点一下改或删">' +
-        liIcon(c ? c[2] : 'more') + '<span class="li-main"><span class="li-t">' + esc(purchaseText(r)) +
-        (r.productName ? '<span class="ptag">' + esc(r.productName) + '</span>' : '') +
-        (r.oneTime ? '<span class="ptag once">一次性</span>' : '') + '</span>' +
+        liIcon(buyIcon(r)) + '<span class="li-main"><span class="li-t">' + esc(purchaseText(r)) +
+        (r.oneTime ? '<span class="ptag once">工具大件</span>' : '') + '</span>' +
         '<span class="li-s">' + hhmm(r.ts) + '</span></span>' +
         '<span class="amt">' + yuan(r.amountFen) + '</span></button>';
     });
-    sumEl.innerHTML = '已花 <b>' + yuan(total) + '</b>';
-    box.innerHTML = foldList(items, state.openBuys, 'buys') +
-      (once ? '<div class="sum-line">另有一次性支出 ' + yuan(once) + '，不算进今天的利润</div>' : '');
+    sumEl.innerHTML = '材料 <b>' + yuan(total) + '</b>' + (once ? ' · 工具大件 <b>' + yuan(once) + '</b>' : '');
+    box.innerHTML = foldList(items, state.openBuys, 'buys');
   }
 
   // ----- 今天卖的 -----
   function describe(r) {
     if (r.type === 'sale') return r.qty + ' ' + unitOfProduct(r.productId) + ' ' + r.productName + (r.skuName && r.skuName !== '默认' ? '·' + r.skuName : '');
-    if (r.type === 'extra') return '登记营业额';
+    if (r.type === 'extra') return r.total ? '一共收了' : '另外多收的';
     return '';
   }
   /** 卖的那一行用什么图标：碗按规格的价格排小、中、大 */
@@ -976,27 +1086,35 @@
     return prodIcon(f.product.name, order.indexOf(f.sku), f.product.skus.length);
   }
   function saleTitle(r) {
-    if (r.type !== 'sale') return '登记营业额';
+    if (r.type !== 'sale') return r.total ? '今天一共收了' : '另外多收的';
     var nm = r.skuName && r.skuName !== '默认' ? r.skuName : r.productName;
     return esc(nm) + '<small>× ' + r.qty + '</small>';
   }
-  function renderRecords() {
+  function renderRecords(day) {
+    var T = day.total;
     var list = S.get().records.filter(function (r) {
-      return !r.deleted && r.date === bizToday() && (r.type === 'sale' || r.type === 'extra');
+      return !r.deleted && r.date === bizToday() && (r.type === 'sale' || (r.type === 'extra' && !r.total));
     }).sort(function (a, b) { return (b.at || b.ts || 0) - (a.at || a.ts || 0); });
     var box = $('recordList');
-    if (!list.length) { box.innerHTML = '<div class="list-head"><b>今天卖的</b></div><div class="empty">还没开张，点上面的「+」记第一笔</div>'; return; }
-    var sum = 0;
+    if (!list.length && !T) { box.innerHTML = '<div class="list-head"><b>今天卖的</b></div><div class="empty">还没开张，点上面的「+」记第一笔</div>'; return; }
     var items = list.map(function (r) {
       var amt = r.type === 'sale' ? r.qty * r.priceFen : r.amountFen;
-      sum += amt;
       // 时段小标签 + 几点卖的；补记时只选了时段的，写“补记”。点整行能改时段、删掉
       return '<button type="button" class="list-item tap" data-rec="' + r.id + '" aria-label="' + esc(describe(r)) + ' ' + yuan(amt) + '，点一下改时段或删掉">' +
         liIcon(saleIcon(r)) + '<span class="li-main"><span class="li-t">' + saleTitle(r) + '</span>' +
         '<span class="li-s">' + St.periodTag(r, true) + (r.noTime ? '补记' : hhmm(r.at || r.ts)) + '</span></span>' +
         '<span class="amt up">+' + yuan(amt) + '</span></button>';
     });
-    box.innerHTML = '<div class="list-head"><b>今天卖的</b><span>' + list.length + ' 笔 · <b>' + yuan(sum) + '</b></span></div>' +
+    // 登记过「一共收了」：放在最上面一行，说清楚点的已经包在里面
+    var top = '';
+    if (T) {
+      var t = tapped(bizToday()), later = day.revenueFen - T.amountFen;
+      top = '<button type="button" class="list-item tap tot-row" data-total="1" aria-label="今天一共收了 ' + yuan(T.amountFen) + '，点一下改">' + liIcon('receipt') +
+        '<span class="li-main"><span class="li-t">今天一共收了</span><span class="li-s">' +
+        (later > 0 ? '登记完又卖了 ' + yuan(later) : t.fen ? (t.fen > T.amountFen ? '比点的 ' + yuan(t.fen) + ' 少，核对一下' : '点的 ' + yuan(t.fen) + ' 包在里面') : hhmm(T.at || T.ts) + ' 登记') + '</span></span>' +
+        '<span class="amt up">' + yuan(T.amountFen) + '</span></button>';
+    }
+    box.innerHTML = '<div class="list-head"><b>今天卖的</b><span>' + (list.length ? list.length + ' 笔 · ' : '') + '<b>' + yuan(day.revenueFen) + '</b></span></div>' + top +
       foldList(items, state.openSales, 'sales');
   }
 
@@ -1005,7 +1123,7 @@
     var r = S.get().records.find(function (x) { return x.id === id; });
     if (!r) return;
     var text = r.type === 'purchase' ? purchaseText(r) + ' ' + yuan(r.amountFen)
-      : r.type === 'extra' ? '登记营业额 ' + yuan(r.amountFen) : describe(r);
+      : r.type === 'extra' ? describe(r) + ' ' + yuan(r.amountFen) : describe(r);
     S.remove(r.id);
     var gone = [r.id];
     // 点 +1 自动开始的那一趟，删到一笔都不剩了（多半是点错了），这一趟也一起删掉
@@ -1015,9 +1133,9 @@
       if (t && t.auto && !t.endTs && !t.deleted && !rest) { S.remove(t.id); gone.push(t.id); }
     }
     toast('已删除 ' + text, 5000, { label: '撤销', fn: function () {
-      gone.forEach(function (id) { S.restore(id); }); renderToday(); toast('已找回 ' + text);
+      gone.forEach(function (id) { S.restore(id); }); window.App.refresh(); toast('已找回 ' + text);
     } });
-    renderToday();
+    window.App.refresh();
   }
   // 点“今天卖的”某一行：看这一笔，改时段或删掉（登记的营业额还能改金额）
   function openRecSheet(id) {
@@ -1095,6 +1213,7 @@
     }
     var pt = e.target.closest('[data-per]');
     if (pt) { St.openPeriod(pt.dataset.per); return; }
+    if (e.target.closest('[data-total]')) { openTotal(); return; }
     var rc = e.target.closest('[data-rec]');
     if (rc) { openRecSheet(rc.dataset.rec); return; }
     var bu = e.target.closest('[data-buy]');
@@ -1118,8 +1237,7 @@
     if (!c.skuId || !C.findSku(settings(), c.skuId)) c.skuId = settings().mainSkuId || list[0].sku.id;
 
     page.innerHTML =
-      '<div class="card"><div class="card-title">' + I.svg('calc', 20) + '卖多少能赚多少' +
-      tip('出摊前的估算：每份赚 = 售价 − 单份成本（下面“单份成本”里账本实测的）。首页用的是今天真实花的钱：材料已经买回来了，多卖一份就收回整份的售价，所以首页的“还差几碗”通常比这里少。') + '</div>' +
+      '<div class="card"><div class="card-title">' + I.svg('calc', 20) + '卖多少，收多少</div>' +
       '<div class="chips" id="cSkus">' + list.map(function (x) {
         var short = x.product.skus.length > 1 && x.sku.name && x.sku.name !== '默认' ? x.sku.name : x.product.name;
         return '<button data-csku="' + x.sku.id + '"' + (x.sku.id === c.skuId ? ' class="on"' : '') + '>' + esc(short) + '</button>';
@@ -1131,15 +1249,13 @@
       '<div class="card"><div class="card-title">' + I.svg('cart', 20) + '进货的钱，卖几份收回来</div>' +
       '<div class="money-in"><span>¥</span><input id="cSpend" inputmode="decimal" placeholder="进货花了多少" aria-label="进货花了多少钱"></div>' +
       '<div id="cSpendRes"></div></div>' +
-      '<div class="card" id="cPayback" hidden></div>' +
-      '<div class="card" id="cMeasured"></div>';
+      '<div class="card" id="cPayback" hidden></div>';
 
     if (c.spend === undefined) {
-      var todayBuy = C.summarizeDay(S.get().records, today(), settings()).purchaseFen;
+      var todayBuy = C.summarizeDay(S.get().records, bizToday(), settings()).purchaseFen;
       c.spend = todayBuy ? C.fmt(todayBuy) : '';
     }
     $('cSpend').value = c.spend;
-    renderMeasured();
     updateCalc();
   }
 
@@ -1151,7 +1267,6 @@
       $('cSkus').querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
       updateCalc(); return;
     }
-    if (e.target.closest('[data-r]')) onMeasuredClick(e);
   });
   $('page-calc').addEventListener('input', function (e) {
     var c = state.calc, id = e.target.id;
@@ -1163,106 +1278,44 @@
     }
   });
 
-  /** 成本还不准时要补充的一句（和算式合在同一个感叹号里） */
-  function costNote(skuId) {
-    var ci = costInfo();
-    return !ci.known[skuId] ? TIP_NODATA : (!ci.enough ? TIP_SHORT : '');
-  }
-
   function updateCalc() {
-    var c = state.calc, st = settings(), ci = costInfo();
-    var f = C.findSku(st, c.skuId); if (!f) return;
-    var unit = f.product.unit || '份';
-    var price = f.sku.priceFen, cost = ci.bySku[f.sku.id];
-    var margin = price - cost;
-    var profit = C.profitFor(c.n, price, cost, 0);
+    var c = state.calc, f = C.findSku(settings(), c.skuId); if (!f) return;
+    var unit = f.product.unit || '份', price = f.sku.priceFen, sum = c.n * price;
     $('cUnit').textContent = unit;
-    $('cResult').innerHTML =
-      '<div class="big-result' + (profit < 0 ? ' neg' : '') + '">' + yuan(profit) + '</div>' +
-      '<div class="center muted small">每' + esc(unit) + '赚 ' + yuan(margin) +
-      tip(c.n + ' ' + unit + ' × 每' + unit + '赚 ' + yuan(margin) + ' = ' + yuan(profit) + '。每' + unit + '赚 = 售价 ' + yuan(price) + ' − 单份成本 ' + yuan(cost) + '。',
-        costNote(f.sku.id)) + '</div>';
+    $('cResult').innerHTML = '<div class="big-result">' + yuan(sum) + '</div>' +
+      '<div class="center muted small">' + c.n + ' ' + esc(unit) + ' × ' + yuan(price) + '</div>' +
+      '<div class="calc-est">预估利润' + tip(costRule()) + profitHtml(sum) + '</div>';
     updateBreak();
   }
 
   /** 两个“回本”：进货的钱卖几份收回来；设备钱还要卖几份赚回来 */
   function updateBreak() {
-    var c = state.calc, st = settings(), ci = costInfo();
-    var f = C.findSku(st, c.skuId); if (!f) return;
-    var unit = f.product.unit || '份';
-    var price = f.sku.priceFen, margin = price - ci.bySku[f.sku.id];
-    var nm = label(f.product, f.sku);
+    var c = state.calc, st = settings(), f = C.findSku(st, c.skuId); if (!f) return;
+    var unit = f.product.unit || '份', price = f.sku.priceFen, nm = label(f.product, f.sku);
     var spend = C.toFen(c.spend);
-    if (isNaN(spend) || spend <= 0) $('cSpendRes').innerHTML = '';
+    if (isNaN(spend) || spend <= 0 || !price) $('cSpendRes').innerHTML = '';
     else {
       var n = C.ceilDiv(spend, price);
       $('cSpendRes').innerHTML = '<div class="big-result" style="margin-top:12px">' + n + ' ' + esc(unit) + '</div>' +
         '<div class="center muted small">按' + esc(nm) + ' ' + yuan(price) + ' 算' +
-        tip('进货 ' + yuan(spend) + ' ÷ 售价 ' + yuan(price) + ' = ' + (spend / price).toFixed(1) + '，向上取整 = ' + n + '。材料已经买回来了，卖一份就收回一份的售价。默认填的是今天记的采购。') + '</div>';
+        tip('进货 ' + yuan(spend) + ' ÷ 售价 ' + yuan(price) + ' = ' + (spend / price).toFixed(1) + '，向上取整 = ' + n + '。默认填的是今天买材料花的钱。') + '</div>';
     }
 
-    var pb = C.payback(S.get().records, st, today(), ci.bySku);
-    var box = $('cPayback');
+    var pb = C.payback(S.get().records, st, today()), box = $('cPayback'), p = costPct();
     if (pb.investFen <= 0) { box.hidden = true; return; }
     box.hidden = false;
     var ph = '<div class="card-title">' + I.svg('store', 20) + '设备钱还要卖几份赚回来</div>';
+    var margin = C.estProfit(price, st);      // 一份大概赚多少（按成本占几成估）
     if (pb.reached) ph += '<div class="cheer">设备的钱已经全部赚回来了！</div>';
-    else if (margin <= 0) ph += '<div class="muted">每份不赚钱，算不出来。</div>';
+    else if (p === null) ph += '<div class="calc-est">先估一下成本占几成，才算得出来' + profitHtml(0) + '</div>';
+    else if (!(margin > 0)) ph += '<div class="muted">按成本占 ' + p + '% 算，每份不赚钱，算不出来。</div>';
     else {
       var left = Math.max(0, pb.leftFen), nb = C.ceilDiv(left, margin);
       ph += '<div class="big-result">' + nb + ' ' + esc(unit) + '</div>' +
         '<div class="center muted small">还差 ' + yuan(left) +
-        tip('还差 ' + yuan(left) + ' = 开张设备 ' + yuan(pb.equipmentFen) + (pb.oneTimeFen ? ' + 一次性支出 ' + yuan(pb.oneTimeFen) : '') +
-          ' − 已经赚回 ' + yuan(Math.max(0, pb.earnedFen)) + '。再 ÷ ' + esc(nm) + '每份赚 ' + yuan(margin) + '，向上取整。') + '</div>';
+        tip('还差的钱 ÷ ' + nm + '每份大概赚 ' + yuan(margin) + '（售价 ' + yuan(price) + '，成本占 ' + p + '%），向上取整。还差的钱怎么来的，看「账本」里的回本进度。') + '</div>';
     }
     box.innerHTML = ph;
-  }
-
-  function renderMeasured() {
-    var st = settings(), ci = costInfo(), m = ci.m, n = st.costWindowDays;
-    var cats = Object.keys(m.byCategory);
-    var how = '不用自己估：按这段时间实际买了多少东西、实际卖了多少，反推每份真正花了多少，调料、打包盒、燃气这些零碎都算进去了。' +
-      '标了“给哪个商品买”的钱算给那个商品，“通用”的按营业额比例分摊；每个规格的成本 = 售价 × 这个商品的成本率（大碗卖得贵，算它用料也多）。' +
-      (cats.length ? '这段时间：' + cats.map(function (k) { return catName(k) + ' ' + yuan(m.byCategory[k]); }).join('，') + '。' : '') +
-      (m.oneTimeFen ? '另有一次性支出 ' + yuan(m.oneTimeFen) + '，不算进单份成本。' : '摊车、招牌这类一次性支出不算进单份成本。');
-    var thin = m.days && !ci.enough;
-    var html = '<div class="card-title">' + I.svg('chart', 20) + '单份成本' +
-      (thin ? '<span class="warn-tag">仅预估</span>' : '') + tip(thin ? TIP_SHORT : '', how) + '</div>' +
-      '<div class="mini-seg four" id="mRange">' + [[7, '7天'], [14, '14天'], [30, '30天'], [0, '全部']].map(function (x) {
-        return '<button data-r="' + x[0] + '"' + (n === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>';
-      }).join('') + '</div>';
-
-    if (m.days === 0) {
-      html += '<div class="empty" style="padding:14px 0">这段时间还没有营业记录，记几天账就自动算出来。</div>';
-      $('cMeasured').innerHTML = html; return;
-    }
-    html += '<div class="mstats">' +
-      '<div><b>' + m.days + '</b><span>营业天数</span></div>' +
-      '<div><b>' + yuan(m.revenueFen) + '</b><span>营业额</span></div>' +
-      '<div><b>' + yuan(m.purchaseFen) + '</b><span>买东西</span></div>' +
-      '<div><b>' + (m.revenueFen > 0 ? Math.round(m.purchaseFen * 100 / m.revenueFen) : 0) + '%</b><span>成本占比</span></div></div>';
-
-    html += '<table class="mtable"><tr><th>规格</th><th>售价</th><th>单份成本</th><th>每份赚</th></tr>';
-    st.products.forEach(function (p) {
-      p.skus.forEach(function (s) {
-        var inWin = m.bySku[s.id] !== null && m.bySku[s.id] !== undefined;
-        var known = ci.known[s.id], cost = ci.bySku[s.id];
-        html += '<tr><td>' + esc(label(p, s)) + '</td><td>' + yuan(s.priceFen) + '</td><td><b>' +
-          (known ? yuan(cost) : '<span class="muted">—</span>') + '</b>' +
-          (known && !inWin ? tip('最近这段时间没卖过，用的是全部记录算出来的成本。') : '') +
-          '</td><td>' + (known ? yuan(s.priceFen - cost) : '') + '</td></tr>';
-      });
-    });
-    html += '</table>';
-    $('cMeasured').innerHTML = html;
-  }
-
-  function onMeasuredClick(e) {
-    var r = e.target.closest('[data-r]');
-    if (!r) return;
-    settings().costWindowDays = Number(r.dataset.r);
-    S.save();
-    renderMeasured(); updateCalc();
   }
 
   // =====================================================
@@ -1274,7 +1327,7 @@
 
     // 货架：每个商品默认收起，点开才改
     html += '<div class="card"><div class="card-title">' + I.svg('tag', 20) + '货架' +
-      tip('卖什么、什么规格、多少钱。单份成本不用填，记几天买东西的账，系统会自动算出来。') + '</div>';
+      tip('卖什么、什么规格、多少钱。') + '</div>';
     st.products.forEach(function (p, pi) {
       var open = state.openProd === p.id;
       var sum = prodSummary(p);
@@ -1290,10 +1343,22 @@
     // 早市、午市、晚市的分界时间；出摊地点（stall.js）
     html += St.shopHtml();
 
+    // 成本占几成（预估利润用它）
+    var cp = costPct(), cc = st.costPct;
+    html += '<div class="card"><div class="card-title">' + I.svg('chart', 20) + '成本大概占几成' +
+      tip('只用来估「预估利润」。不用算每碗的成本，凭感觉填一个大概的数，或者让小管家看着账本估。') + '</div>' +
+      '<div class="cp-row"><span>' + (cp === null ? '还没估过' : '每收 ¥100，成本约 <b>¥' + cp + '</b><small>' + (cc.by === 'ai' ? '小管家估的' : '自己填的') + '</small>') + '</span>' +
+      '<button type="button" class="btn btn-soft" data-cost="1">' + (cp === null ? '估一下' : '改') + '</button></div></div>';
+
     // 开张投入
+    var oneFen = C.summarizeRange(S.get().records, st, '0000-00-00', today()).totals.oneTimeFen;
     html += '<div class="card"><div class="card-title">' + I.svg('store', 20) + '开张投入' +
-      tip('开张时买设备花的钱，用来算账本页的回本进度。以后再买摊车、打广告，在「今日」记一笔时选「一次性成本」，会自动加进回本进度。') + '</div>' +
-      '<div class="money-in"><span>¥</span><input inputmode="decimal" data-act="equip" value="' + yuanInput(st.equipmentFen) + '" placeholder="开张设备花了多少" aria-label="开张设备花了多少钱"></div></div>' +
+      tip('开张时买设备花的钱，用来算账本页的回本进度。以后再买锅、桌椅这些，在「今日」记一笔买的，会自动当成「工具大件」加进回本进度。') + '</div>' +
+      '<div class="money-in"><span>¥</span><input inputmode="decimal" data-act="equip" value="' + yuanInput(st.equipmentFen) + '" placeholder="开张设备花了多少" aria-label="开张设备花了多少钱"></div>' +
+      // 已经一笔一笔记过工具大件：问清楚是不是同一批，免得回本多算一遍
+      (st.equipmentFen > 0 && oneFen > 0 ? '<div class="eq-ask"><span>另外一笔一笔记的工具大件有 <b>' + yuan(oneFen) + '</b>，和上面这笔是同一批东西吗？</span>' +
+        '<div class="mini-seg"><button type="button" data-act="eqsame" data-v="1"' + (st.equipSame === true ? ' class="on"' : '') + '>是同一批</button>' +
+        '<button type="button" data-act="eqsame" data-v="0"' + (st.equipSame === false ? ' class="on"' : '') + '>不是，另外的</button></div></div>' : '') + '</div>' +
       '<div class="card" id="aiCard"></div>' +
       '<div class="card" id="backupCard"></div>';
     var errs = (S.get().errors || []).length;
@@ -1314,7 +1379,7 @@
   }
 
   function prodEditor(p, pi) {
-    var st = settings(), ci = costInfo();
+    var st = settings();
     var unit = p.mode === 'stock' ? (p.unit || '个') : (p.unit || '份');
     var html = '<div class="prod-edit">' +
       '<div class="inline2" style="grid-template-columns:2fr 1fr"><div class="field"><label>名称</label><input type="text" data-act="pname" data-p="' + pi + '" value="' + esc(p.name) + '"></div>' +
@@ -1330,10 +1395,7 @@
         (p.mode === 'sell' ? '<button class="star' + (isMain ? ' on' : '') + '" data-act="main" data-p="' + pi + '" data-s="' + si + '">' + (isMain ? '★ 主打' : '设为主打') + '</button>' : '') +
         (p.skus.length > 1 ? '<button class="x" data-act="sdel" data-p="' + pi + '" data-s="' + si + '" aria-label="删除这个规格">' + I.svg('x', 18) + '</button>' : '') +
         '</div>' +
-        '<div class="inline2" style="margin-top:8px">' +
-        '<div class="field"><label>售价（元/' + esc(unit) + '）</label><input inputmode="decimal" data-act="sprice" data-p="' + pi + '" data-s="' + si + '" value="' + yuanInput(s.priceFen) + '"></div>' +
-        '<div class="field"><label>单份成本' + (ci.known[s.id] ? (ci.enough ? '' : tip(TIP_SHORT)) : tip(TIP_NODATA)) + '</label><div class="cost-result">' +
-        (ci.known[s.id] ? yuan(ci.bySku[s.id]) : '<span class="muted">还没数据</span>') + '</div></div></div></div>';
+        '<div class="field" style="margin-top:8px"><label>售价（元/' + esc(unit) + '）</label><input inputmode="decimal" data-act="sprice" data-p="' + pi + '" data-s="' + si + '" value="' + yuanInput(s.priceFen) + '"></div></div>';
     });
     html += '<div class="prod-foot">' +
       '<button class="link-btn" data-act="sadd" data-p="' + pi + '">' + I.svg('plus', 16) + '添加规格</button>' +
@@ -1379,6 +1441,7 @@
     var act = el.dataset.act, st = settings();
     var pi = Number(el.dataset.p), si = Number(el.dataset.s);
     var p = st.products[pi], s = p && p.skus[si];
+    if (act === 'eqsame') { st.equipSame = el.dataset.v === '1'; S.save(); renderShop(); toast(st.equipSame ? '好的，回本只算一遍' : '好的，回本两个加起来算'); return; }
     if (act === 'ptoggle') { state.openProd = state.openProd === p.id ? null : p.id; renderShop(); return; }
     if (act === 'pmode') {
       p.mode = el.dataset.v;
@@ -1515,8 +1578,9 @@
   }
   window.App = {
     $: $, esc: esc, yuan: yuan, today: today, bizToday: bizToday, settings: settings, toast: toast, hhmm: hhmm, SESSION_NAME: SESSION_NAME,
-    costInfo: costInfo, renderCalcBody: renderCalcBody, catName: catName, openSheet: openSheet, closeSheet: closeSheet, purchaseText: purchaseText, unitOfProduct: unitOfProduct,
-    mainUnit: mainUnit, tip: tip, pageHead: pageHead, heroBlock: heroBlock, statsBlock: statsBlock, moneyB: moneyB, ring: ring, bigMoney: bigMoney, hoursRows: hoursRows, ic: I.svg, cb: cb, customCats: customCats, buyCats: buyCats, buyCat: buyCat, openCatEditor: openCatEditor, prodIcon: prodIcon, mascot: I.mascot, TIP_SHORT: TIP_SHORT, needBackup: needBackup, daysSinceBackup: daysSinceBackup,
+    hideToast: hideToast, fixMain: fixMainSku, costPct: costPct, costRule: costRule, profitHtml: profitHtml, openCost: openCost, setCost: setCost, saveTotal: saveTotal, undoTotal: undoTotal, openTotal: openTotal, tapped: tapped, totalNote: totalNote,
+    quickBuys: quickBuys, buyIcon: buyIcon, dupBuy: dupBuy, addBuy: addBuy, KIND_TIP: KIND_TIP, renderCalcBody: renderCalcBody, catName: catName, openSheet: openSheet, closeSheet: closeSheet, purchaseText: purchaseText, unitOfProduct: unitOfProduct,
+    mainUnit: mainUnit, tip: tip, pageHead: pageHead, heroBlock: heroBlock, statsBlock: statsBlock, moneyB: moneyB, ring: ring, bigMoney: bigMoney, hoursRows: hoursRows, ic: I.svg, cb: cb, customCats: customCats, buyCats: buyCats, buyCat: buyCat, openCatEditor: openCatEditor, prodIcon: prodIcon, mascot: I.mascot, needBackup: needBackup, daysSinceBackup: daysSinceBackup,
     show: function (p) { show(p); }, page: function () { return state.page; },
     PURCHASE_CATS: PURCHASE_CATS,
     // 在别处（比如「+」记一笔）记完账后，把当前页面重画一遍，不跳回顶部

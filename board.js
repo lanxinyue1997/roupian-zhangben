@@ -1,5 +1,5 @@
 /*
- * board.js —— 看板页（原来的「估算」）：怎么摆更赚钱
+ * board.js —— 看板页（原来的「估算」）：怎么摆收得多（都按营收比，不估成本）
  * 时段、地点、星期几、一天里的高峰、卖什么、没出摊，最下面是原来估算页的「算一算」。
  * 算数在 calc.js 的 boardData / boardOverview，这里只管显示。
  */
@@ -44,7 +44,7 @@
   function pctText(x) { return Math.round(x * 100) + '%'; }
   /** 结论里要看的数：标红、用数字字体 */
   function n(x) { return '<b class="hl">' + x + '</b>'; }
-  /** calc 写好的一句话（「晚市每小时比午市多赚 124%」）：把百分比、钱、前后有空格的数标出来 */
+  /** calc 写好的一句话（「晚市每小时比午市多收 124%」）：把百分比、钱、前后有空格的数标出来 */
   function hl(text) {
     return String(text).split(/(\d+(?:\.\d+)?%|¥\d[\d.]*| \d+(?:\.\d+)? )/).map(function (x, i) {
       return i % 2 ? n(esc(x)) : esc(x);
@@ -59,16 +59,16 @@
 
   // =====================================================
   function render() {
-    var page = $('page-calc'), st = A.settings(), ci = A.costInfo(), td = A.today(), recs = S.get().records, now = Date.now();
+    var page = $('page-calc'), st = A.settings(), td = A.today(), recs = S.get().records, now = Date.now();
     var from, prev = null;
     if (state.days) {
       from = C.dateMinus(td, state.days - 1);
       var pTo = C.dateMinus(from, 1);
-      prev = C.boardOverview(recs, st, C.dateMinus(pTo, state.days - 1), pTo, ci.bySku, now);
+      prev = C.boardOverview(recs, st, C.dateMinus(pTo, state.days - 1), pTo, now);
     } else {
       from = '0000-00-00';
     }
-    var B = C.boardData(recs, st, from, td, ci.bySku, now);
+    var B = C.boardData(recs, st, from, td, now);
     var mu = B.items.mainUnit;
 
     var seg = '<div class="seg bd-range" id="bdRange" role="tablist" aria-label="看多长时间">' + RANGES.map(function (r) {
@@ -78,7 +78,7 @@
     var empty = !B.overview.days && !B.overview.restDays;
     var html = '';
     if (empty) {
-      html += '<div class="card empty">' + A.mascot(80) + '<p>这段时间还没出过摊。<br>在「今日」点「开始出摊」、卖几碗，这里就会帮你看怎么摆更赚钱。</p></div>';
+      html += '<div class="card empty">' + A.mascot(80) + '<p>这段时间还没出过摊。<br>在「今日」点「开始出摊」、卖几碗，这里就会帮你看怎么摆收得多。</p></div>';
     } else {
       html += findCard(B) + periodCard(B, mu) + peakCard(B, mu) + weekCard(B, mu) + placeCard(B, mu) + itemsCard(B) + restCard(B);
     }
@@ -86,7 +86,7 @@
     // 算一算：原来估算页的全部功能
     var cf = folded('calc');
     html += '<button type="button" class="bd-sec" data-fold="calc" aria-expanded="' + !cf + '">' + ic('calc', 20) + '<span>算一算</span>' +
-      '<small>成本、卖多少赚多少、回本</small>' + ic('down', 20) + '</button>' +
+      '<small>卖多少收多少、回本</small>' + ic('down', 20) + '</button>' +
       '<div id="calcBody"' + (cf ? ' hidden' : '') + '></div>';
     page.innerHTML = A.pageHead('看板', '', seg + (empty ? '<div class="head-sub head-empty">这段时间还没出过摊</div>' : overviewHead(B, prev))) +
       '<div class="pbody">' + html + '</div>';
@@ -104,7 +104,7 @@
     });
   }
 
-  // ---------- 经营概况（在红顶里）：平均每天赚 + 出摊率环 + 出摊天数 / 每天卖 / 时薪 ----------
+  // ---------- 经营概况（在红顶里）：平均每天收 + 出摊率环 + 出摊天数 / 每天卖 / 每小时收 ----------
   function overviewHead(B, prev) {
     var o = B.overview, unit = B.items.mainUnit, p = prev || {};
     // 和前一段比：↑12% / ↓6% / 差不多；前一段没出过摊（或没有这项数）就不比
@@ -116,44 +116,44 @@
       return (d > 0 ? '↑' : '↓') + pctText(Math.abs(d));
     }
     function delta(t) { return t ? '<em class="h-d">' + t + '</em>' : ''; }
-    var c0 = cmp(o.avgProfitFen, p.avgProfitFen);
+    var c0 = cmp(o.avgRevenueFen, p.avgRevenueFen);
     var sub = c0 ? (c0 === '差不多' ? '和前 ' + state.days + ' 天差不多' : '比前 ' + state.days + ' 天' + (c0.charAt(0) === '↑' ? '多 ' : '少 ') + c0.slice(1)) : '';
-    var rule = '出摊率 = 出摊天数 ÷（出摊天数 + 标了没出摊的天数），没记的日子不算。平均每天赚 = 经营利润（营业额 − 买东西）÷ 出摊天数。时薪只算点过「开始出摊 / 收摊」或填过时长的日子。' +
+    var rule = '出摊率 = 出摊天数 ÷（出摊天数 + 标了没出摊的天数），没记的日子不算。平均每天收 = 营收 ÷ 出摊天数。每小时收只算点过「开始出摊 / 收摊」或填过时长的日子。' +
       (state.days ? '↑↓ 是和再往前 ' + state.days + ' 天比。' : '');
     var side = o.rate === null
       ? '<div class="h-ring none" role="img" aria-label="出摊率：标了没出摊的日子才能算">' + A.ring(0, 80, 7, true) + '<span class="r-in"><b>—</b><small>出摊率</small></span></div>'
       : '<div class="h-ring" role="img" aria-label="出摊率 ' + pctText(o.rate) + '">' + A.ring(o.rate, 80, 7) + '<span class="r-in"><b>' + Math.round(o.rate * 100) + '<small>%</small></b><small>出摊率</small></span></div>';
-    var avg = o.avgProfitFen === null ? null : Math.round(o.avgProfitFen / 100) * 100;
+    var avg = o.avgRevenueFen === null ? null : Math.round(o.avgRevenueFen / 100) * 100;
     var hero = A.heroBlock({
-      label: (avg !== null && avg < 0 ? '平均每天亏' : '平均每天赚') + tip(rule),
+      label: '平均每天收' + tip(rule),
       fen: avg === null ? 0 : avg, sub: sub, side: side
     });
     if (avg === null) hero = hero.replace(/<div class="h-num">[\s\S]*?<\/div>/, '<div class="h-num">—</div>');
     return hero + A.statsBlock([
       ['出摊', o.days + '<i class="u">天</i>', delta(cmp(o.days, p.days))],
       ['每天卖', o.avgBowls === null ? '—' : num(o.avgBowls, 1) + '<i class="u">' + esc(unit) + '</i>', delta(cmp(o.avgBowls, p.avgBowls))],
-      ['时薪', o.hourlyFen === null ? '—' : A.moneyB(Math.round(o.hourlyFen / 100) * 100), o.hourlyFen === null ? '<em class="h-d">收摊后才算</em>' : delta(cmp(o.hourlyFen, p.hourlyFen))]
+      ['每小时收', o.hourlyFen === null ? '—' : A.moneyB(Math.round(o.hourlyFen / 100) * 100), o.hourlyFen === null ? '<em class="h-d">收摊后才算</em>' : delta(cmp(o.hourlyFen, p.hourlyFen))]
     ]);
   }
 
-  var TIP_PER = '每天的每个时段算一场。每场摆的时间长短不一样，所以主要看「每小时赚」。赚多少 = 营业额 − 卖出份数 × 单份成本（买东西按天记，分不清哪场用的）。每小时的数只算点过「开始出摊 / 收摊」的；以前没记时间的场次显示「—」不算进去。一个时段少于 3 场先不比。';
-  // ---------- 时段对比：三根柱子比「每小时赚」（没记时间的老数据比「每场赚」），下面对齐一张小表 ----------
+  var TIP_PER = '每天的每个时段算一场。每场摆的时间长短不一样，所以主要看「每小时收」。每小时的数只算点过「开始出摊 / 收摊」的；以前没记时间的场次显示「—」不算进去。一个时段少于 3 场先不比。';
+  // ---------- 时段对比：三根柱子比「每小时收」（没记时间的老数据比「每场收」），下面对齐一张小表 ----------
   function periodCard(B, mu) {
     var ps = C.PERIOD_KEYS.map(function (k) { return B.periods[k]; });
     if (!ps.some(function (p) { return p.n > 0; })) return '';
     var cols = ps.filter(function (p) { return p.n > 0 || p.key !== 'noon'; });
     var hourly = ps.filter(function (p) { return p.hourOk; }).length >= 2;
     var per = hourly ? '每小时' : '每场';
-    function val(p) { return hourly ? (p.hourOk ? p.profitPerHourFen : null) : (p.ok ? p.avgProfitFen : null); }
+    function val(p) { return hourly ? (p.hourOk ? p.perHourFen : null) : (p.ok ? p.avgRevenueFen : null); }
     var okc = cols.filter(function (p) { return val(p) !== null; }).sort(function (a, b) { return val(b) - val(a); });
     var best = okc.length > 1 ? okc[0] : null, max = okc.length ? Math.max(1, val(okc[0])) : 1;
     var head, sub = '';
     if (okc.length > 1) {
-      head = best.name + '最赚，' + per + ' ' + n(yuan(val(best)));
+      head = best.name + '收得最多，' + per + ' ' + n(yuan(val(best)));
       var m = more(val(best), val(okc[okc.length - 1]));
       sub = m === '差不多' ? '几个时段差不多' : '比' + okc[okc.length - 1].name + m;
     } else if (okc.length === 1) {
-      head = okc[0].name + per + '赚 ' + n(yuan(val(okc[0])));
+      head = okc[0].name + per + '收 ' + n(yuan(val(okc[0])));
       sub = '别的时段再出几场就能比';
     } else {
       // 一个时段都不够 3 场：不画空柱子，说一句出过几场
@@ -162,7 +162,7 @@
         sub: '已经出过：' + cols.filter(function (p) { return p.n; }).map(function (p) { return p.name + ' ' + p.n + ' 场'; }).join('、') + '。每个时段出够 3 场就能比'
       });
     }
-    var sky = '<div class="sk"><span class="sk-k">' + per + '赚</span>' + cols.map(function (p) {
+    var sky = '<div class="sk"><span class="sk-k">' + per + '收</span>' + cols.map(function (p) {
       var v = val(p), top;
       if (v !== null) top = '<span class="sk-v">' + yuan(v) + '</span><i class="sk-bar" style="height:' + Math.max(4, Math.round(v / max * 100)) + '%"></i>';
       else if (!p.n) top = '<span class="sk-v none">没出过</span>';
@@ -174,7 +174,7 @@
     var rows = [
       ['出摊', function (p) { return p.n ? p.n + ' 场' : '—'; }],
       ['每场卖', function (p) { return p.ok ? num(p.avgBowls, 1) + ' ' + esc(mu) : '—'; }],
-      hourly ? ['每场赚', function (p) { return p.ok ? yuan(p.avgProfitFen) : '—'; }] : ['每小时赚', function (p) { return p.hourOk ? yuan(p.profitPerHourFen) : '—'; }],
+      hourly ? ['每场收', function (p) { return p.ok ? yuan(p.avgRevenueFen) : '—'; }] : ['每小时收', function (p) { return p.hourOk ? yuan(p.perHourFen) : '—'; }],
       ['每小时卖', function (p) { return p.hourOk ? num(p.bowlsPerHour, 1) + ' ' + esc(mu) : '—'; }]
     ];
     var table = '<div class="sk-tb">' + rows.map(function (r) {
@@ -206,11 +206,11 @@
     });
   }
 
-  // ---------- 星期几：一周七根柱子，上面平均卖几碗，下面平均赚多少 ----------
+  // ---------- 星期几：一周七根柱子，上面平均卖几碗，下面平均收多少 ----------
   function weekCard(B, mu) {
     var order = [1, 2, 3, 4, 5, 6, 0], rows = order.map(function (w) { return B.week[w]; });
     if (!rows.some(function (x) { return x.n; })) return '';
-    var TIP_WEEK = '每个出摊日平均卖几' + mu + '、赚多少（经营利润）。同一个星期几少于 2 天先不比，柱子画成虚线。';
+    var TIP_WEEK = '每个出摊日平均卖几' + mu + '、收多少。同一个星期几少于 2 天先不比，柱子画成虚线。';
     var ok = rows.filter(function (x) { return x.ok; }).sort(function (a, b) { return b.avgBowls - a.avgBowls; });
     var best = ok.length > 1 ? ok[0] : null, max = ok.length ? Math.max(1, ok[0].avgBowls) : 1;
     var head, sub = '';
@@ -230,16 +230,16 @@
       else if (x.n) top = '<span class="w7-v none">' + x.n + '天</span><i class="w7-bar none"></i>';
       else top = '<span class="w7-v none">—</span>';
       return '<div class="w7-c' + (x === best ? ' top' : '') + (x.ok ? '' : ' off') + '"><div class="w7-plot">' + top + '</div>' +
-        '<span class="w7-n">' + x.name.slice(1) + '</span><span class="w7-p">' + (x.ok ? yuan(x.avgProfitFen) : '') + '</span></div>';
-    }).join('') + '</div><div class="bd-legend">柱子上是平均卖几' + esc(mu) + '，下面是平均赚多少</div>';
+        '<span class="w7-n">' + x.name.slice(1) + '</span><span class="w7-p">' + (x.ok ? yuan(x.avgRevenueFen) : '') + '</span></div>';
+    }).join('') + '</div><div class="bd-legend">柱子上是平均卖几' + esc(mu) + '，下面是平均收多少</div>';
     return card('week', '星期几卖得好', TIP_WEEK, { head: head, sub: sub, body: body });
   }
 
-  // ---------- 地点：按每小时赚排名 ----------
+  // ---------- 地点：按每小时收排名 ----------
   function placeCard(B, mu) {
-    var TIP = '按出摊时选的地点分开算。每趟摆的时间不一样，主要看「每小时赚」（营业额 − 卖出份数 × 单份成本）。一个地点少于 3 趟先不比。';
+    var TIP = '按出摊时选的地点分开算。每趟摆的时间不一样，主要看「每小时收」。一个地点少于 3 趟先不比。';
     if (!B.places.length) return card('place', '在哪儿摆更好', TIP, { head: '开始出摊时选个地点', sub: '这里就能比在哪儿摆更好卖' });
-    function v(p) { return p.ok && p.profitPerHourFen !== null ? p.profitPerHourFen : null; }
+    function v(p) { return p.ok && p.perHourFen !== null ? p.perHourFen : null; }
     var list = B.places.slice().sort(function (a, b) {
       var x = v(a), y = v(b);
       if (x !== null || y !== null) return x === null ? 1 : y === null ? -1 : y - x;
@@ -250,9 +250,9 @@
     if (okl.length > 1) {
       var m = more(v(okl[0]), v(okl[okl.length - 1]));
       sub = m === '差不多' ? '几个地方差不多' : '比' + esc(okl[okl.length - 1].name) + m;
-      head = esc(okl[0].name) + '最赚，每小时 ' + n(yuan(v(okl[0])));
+      head = esc(okl[0].name) + '收得最多，每小时 ' + n(yuan(v(okl[0])));
     } else if (okl.length === 1) {
-      head = esc(okl[0].name) + '每小时赚 ' + n(yuan(v(okl[0])));
+      head = esc(okl[0].name) + '每小时收 ' + n(yuan(v(okl[0])));
       sub = '别的地方出够 3 趟就能比';
     } else {
       head = '每个地方出够 3 趟就能比';
@@ -323,9 +323,9 @@
       strip = '<div class="dots d' + state.days + '" role="img" aria-label="' + state.days + ' 天里出摊 ' + ov.days + ' 天，没出摊 ' + ov.restDays + ' 天">' + cells.join('') + '</div>' +
         '<div class="dots-k"><span><i class="w"></i>出摊</span><span><i class="r"></i>没出摊</span><span><i></i>没记</span></div>';
     }
-    return card('rest', '没出摊的日子', '在「今日」点「今天不出摊」或在账本日历上标的。估计少赚 = 没出摊天数 × 这段时间平均每个出摊日赚的钱。', {
+    return card('rest', '没出摊的日子', '在「今日」点「今天不出摊」或在账本日历上标的。估计少收 = 没出摊天数 × 这段时间平均每个出摊日的营收。', {
       head: '没出摊 ' + n(r.days) + ' 天',
-      sub: r.lostFen > 0 ? '估计少赚 <b class="down">' + yuan(r.lostFen) + '</b>' : '',
+      sub: r.lostFen > 0 ? '估计少收 <b class="down">' + yuan(r.lostFen) + '</b>' : '',
       body: strip + '<div class="rs-chips">' + chips + '</div>'
     });
   }

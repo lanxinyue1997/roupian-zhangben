@@ -2,6 +2,8 @@
  * ai.js —— AI 记账：说一句话，DeepSeek 帮你拆成一笔一笔的账。
  *   - 首页最上面有入口；点开是一个聊天页
  *   - AI 只负责“听懂”，记什么由 ai-core.js 检查；记上的每一笔都是一张卡片，能「删」能「改」
+ *   - v23 起它看得到、动得了整本账（记、改、删、找回、出摊时间、货架、目标、成本占几成……），每件事都能「撤销」；
+ *     一次动 10 笔以上的先列出来，点了「就这么办」才动
  *   - DeepSeek 的钥匙只存在这部手机里（单独的地方），不跟着备份文件发出去
  */
 (function () {
@@ -10,10 +12,12 @@
   var $ = A.$, esc = A.esc, yuan = A.yuan, ic = A.ic;
 
   var KEY = 'zhangben-ai-v1';             // 钥匙、模型、聊天记录：只在这部手机
-  var DEF = { base: 'https://api.deepseek.com', model: 'deepseek-chat' };
-  var MAX_MSGS = 80;
+  var DEF = { base: 'https://api.deepseek.com', model: '' };   // 模型留空 = 自动：先用新的，不行再用老名字
+  var MODELS = ['deepseek-flash', 'deepseek-chat'], PIC_MODEL = 'deepseek-flash';
+  var MAX_MSGS = 80, ASK_OVER = 10, DETAIL_DAYS = 62;
+  var PER = { am: '早市', noon: '午市', pm: '晚市' };
   var WEEK = '日一二三四五六';
-  var EXAMPLES = ['早市卖了20碗中碗', '买肉花了200', '买菜35，打车12', '今天赚了多少'];
+  var EXAMPLES = ['今天一共收了380', '买猪肉120', '帮我查查账，有没有记错的', '早市卖了20碗中碗', '成本大概占几成'];
 
   // ---------- 本机设置 ----------
   function cfg() {
@@ -31,141 +35,298 @@
 
   // ---------- 给 AI 看的“账本情况” ----------
   function pad(n) { return n < 10 ? '0' + n : String(n); }
-  function context() {
-    var st = A.settings(), td = A.today(), now = new Date(), recs = S.get().records, ci = A.costInfo();
+  function md(d) { return Number(d.slice(5, 7)) + '-' + pad(Number(d.slice(8))); }
+  function wday(d) { return '周' + WEEK.charAt(new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8))).getDay()); }
+  function skuText(r) { return r.productName + (r.skuName && r.skuName !== '默认' ? '·' + r.skuName : ''); }
+
+  /** look：小管家说要翻的账 { from, to, find } */
+  function context(look) {
+    var st = A.settings(), td = A.today(), now = new Date(), recs = S.get().records;
     var ctx = {
-      today: td, weekday: '周' + WEEK.charAt(now.getDay()), nowHM: pad(now.getHours()) + ':' + pad(now.getMinutes()),
-      periods: st.periods,
-      products: st.products.filter(function (p) { return p.mode === 'sell' && p.skus.length; }).map(function (p) {
-        return { id: p.id, name: p.name, unit: p.unit, skus: p.skus.map(function (s) { return { id: s.id, name: s.name, priceFen: s.priceFen }; }) };
+      today: td, bizToday: A.bizToday(), weekday: '周' + WEEK.charAt(now.getDay()), nowHM: pad(now.getHours()) + ':' + pad(now.getMinutes()),
+      periods: st.periods, mainSkuId: st.mainSkuId,
+      products: st.products.filter(function (p) { return p.skus.length; }).map(function (p) {
+        return { id: p.id, name: p.name, unit: p.unit, mode: p.mode, skus: p.skus.map(function (s) { return { id: s.id, name: s.name, priceFen: s.priceFen }; }) };
       }),
       purchaseCats: A.buyCats().map(function (c) { return [c[0], c[1]]; }),
       lifeOut: window.Life.cats('out').map(function (c) { return [c[0], c[1]]; }),
       lifeIn: window.Life.cats('in').map(function (c) { return [c[0], c[1]]; }),
       allProductNames: st.products.map(function (p) { return p.name; }),
-      callName: (cfg().callName || '').trim(), extra: (cfg().extra || '').trim()
+      callName: (cfg().callName || '').trim(), extra: (cfg().extra || '').trim(),
+      recIds: {}, totals: {}
     };
-    var cur = window.Stall.current();
-    ctx.tripText = cur ? '现在正在出摊（' + A.hhmm(cur.startTs) + ' 开始' + (window.Stall.placeName(cur) ? '，在' + window.Stall.placeName(cur) : '') + '）。' : '现在没在出摊。';
-    try { recentRecs(ctx, recs, st); } catch (e) { ctx.recent = ''; ctx.recIds = {}; }
-    try { boardText(ctx, recs, st, ci); } catch (e) { ctx.board = ''; }
-    // 账上的几个数：今天、本周的摊上，本月家里，借还
-    var lines = [];
-    try {
-      var bd = A.bizToday(), R = C.summarizeRange(recs, st, bd, bd, ci.bySku, Date.now()), t = R.totals, d = R.days[0];
-      var sold = [];
-      if (d && d.bySku) Object.keys(d.bySku).forEach(function (k) {
-        var f = C.findSku(st, k);
-        if (f && d.bySku[k].qty) sold.push(f.product.name + (f.sku.name !== '默认' ? f.sku.name : '') + ' ' + d.bySku[k].qty + (f.product.unit || '份'));
-      });
-      lines.push('今天摊上：营业额 ' + yuan(t.revenueFen) + '，买东西 ' + yuan(t.purchaseFen) + '，经营利润 ' + yuan(t.realProfitFen) + (sold.length ? '，卖了 ' + sold.join('、') : '，还没卖'));
-      var wk = C.rangeOf('week', bd), W = C.summarizeRange(recs, st, wk.from, wk.to, ci.bySku, Date.now()).totals;
-      lines.push('本周摊上（' + wk.from + ' 起）：营业额 ' + yuan(W.revenueFen) + '，经营利润 ' + yuan(W.realProfitFen) + '，出摊 ' + W.operatingDays + ' 天');
-      var mo = C.rangeOf('month', bd), M = C.summarizeRange(recs, st, mo.from, mo.to, ci.bySku, Date.now()).totals;
-      lines.push('本月摊上：营业额 ' + yuan(M.revenueFen) + '，买东西 ' + yuan(M.purchaseFen) + '，经营利润 ' + yuan(M.realProfitFen) + '，出摊 ' + M.operatingDays + ' 天');
-      var lm = C.rangeOf('lastMonth', bd);
-      if (lm && lm.from) { var LM = C.summarizeRange(recs, st, lm.from, lm.to, ci.bySku, Date.now()).totals; lines.push('上个月摊上：营业额 ' + yuan(LM.revenueFen) + '，经营利润 ' + yuan(LM.realProfitFen) + '，出摊 ' + LM.operatingDays + ' 天'); }
-      var R7 = C.summarizeRange(recs, st, C.dateMinus(bd, 6), bd, ci.bySku, Date.now());
-      lines.push('最近 7 天每天（日期 营业额/买东西/经营利润/' + (st.products[0] ? '主打卖了几份' : '') + '/摆了几小时）：');
-      R7.days.forEach(function (d) {
-        lines.push('  ' + d.date.slice(5) + ' ' + yuan(d.revenueFen) + '/' + yuan(d.purchaseFen) + '/' + yuan(d.realProfitFen) + '/' + d.mainBowls + '/' + (d.hours ? Math.round(d.hours * 10) / 10 : '-'));
-      });
-      var Lm = C.summarizeLife(recs, td.slice(0, 7) + '-01', td);
-      lines.push('本月家里：支出 ' + yuan(Lm.outFen) + '，收入 ' + yuan(Lm.inFen));
-      var byCat = {};
-      recs.forEach(function (r) { if (!r.deleted && r.type === 'life' && r.dir === 'out' && !C.isLoan(r) && r.date >= td.slice(0, 7) + '-01' && r.date <= td) byCat[r.cat] = (byCat[r.cat] || 0) + r.amountFen; });
-      var top = Object.keys(byCat).sort(function (a, b) { return byCat[b] - byCat[a]; }).slice(0, 5);
-      if (top.length) lines.push('本月家里花得多的：' + top.map(function (k) { return window.Life.findCat('life', 'out', k)[1] + ' ' + yuan(byCat[k]); }).join('、'));
-      var ln = C.loanSummary(recs);
-      if (ln.owe.length) lines.push('我还欠：' + ln.owe.map(function (x) { return x.who + ' ' + yuan(x.fen); }).join('、'));
-      if (ln.owed.length) lines.push('别人还欠我：' + ln.owed.map(function (x) { return x.who + ' ' + yuan(x.fen); }).join('、'));
-    } catch (e) { /* 算不出就不给 */ }
-    ctx.summary = lines.join('\n');
+    var cur = window.Stall.current(), rest = window.Stall.restOn(ctx.bizToday);
+    ctx.tripText = cur ? '现在正在出摊（' + A.hhmm(cur.startTs) + ' 开始' + (window.Stall.placeName(cur) ? '，在' + window.Stall.placeName(cur) : '') + '）。' : rest ? '今天标了没出摊（' + window.Stall.restText(rest) + '）。' : '现在没在出摊。';
+    recs.forEach(function (r) { if (!r.deleted && r.type === 'extra' && r.total) ctx.totals[r.date] = 1; });
+    // 哪一段算不出来就不给那一段，别的照给
+    [settingText, detailText, auditText, boardText, screenText, summaryText].forEach(function (f) {
+      try { f(ctx, recs, st); } catch (e) { if (window.console) console.warn('小管家', e); }
+    });
+    if (look) try { lookText(ctx, recs, st, look); } catch (e) { /* 翻不出来就算了 */ }
     return ctx;
   }
 
-  // 最近 3 天的每一笔（带编号），小管家删、改只能动这些
-  function recentRecs(ctx, recs, st) {
-    var td = A.bizToday() > A.today() ? A.bizToday() : A.today(), from = C.dateMinus(td, 2), per = { am: '早市', noon: '午市', pm: '晚市' };
-    var list = recs.filter(function (r) { return !r.deleted && r.date >= from && /^(sale|extra|purchase|life|stock)$/.test(r.type); });
-    list.sort(function (a, b) { return (b.at || b.ts || 0) - (a.at || a.ts || 0); });
-    ctx.recIds = {};
-    // 今天卖的每一笔一行（方便删“刚才多点的那一碗”）；前两天卖的，同一规格同一时段合成一行，编号都列上
-    var lines = [], groups = {}, nToday = 0;
-    list.forEach(function (r) {
-      ctx.recIds[r.id] = { type: r.type, dir: r.dir, cat: r.cat };
-      var f = cardInfo(r), tm = r.noTime ? '' : ' ' + A.hhmm(r.at || r.ts), book = r.type === 'life' ? f.book : '摊上';
-      if (r.type === 'sale' && (r.date !== td || ++nToday > 120)) {
-        var k = r.date + '|' + r.skuId + '|' + r.session, g = groups[k];
-        if (!g) { g = groups[k] = { ids: [], qty: 0, fen: 0, r: r, f: f }; lines.push(g); }
-        g.ids.push(r.id); g.qty += r.qty; g.fen += r.qty * r.priceFen;
-        return;
-      }
-      var what = r.type === 'stock' ? '盘点 ' + (r.productName || '') + ' 带' + r.brought + '剩' + (r.left === null || r.left === undefined ? '?' : r.left)
-        : f.title + (r.type === 'sale' ? '×' + r.qty : '') + (r.session && per[r.session] ? ' ' + per[r.session] : '') + (r.via === 'ai' ? '（小管家记的）' : '');
-      lines.push(r.id + '|' + r.date.slice(5) + tm + '|' + book + '|' + what + '|' + (r.type === 'stock' ? '-' : (f.isIn ? '+' : '-') + yuan(f.fen)));
+  function settingText(ctx, recs, st) {
+    var L = [], g = C.goalOf(st.goal), c = st.costPct, p = A.costPct();
+    L.push('每天目标：' + (g ? (g.type === 'bowls' ? '卖 ' + g.bowls + ' ' + A.mainUnit() : '营收 ' + yuan(g.revenueFen)) : '没设'));
+    L.push('成本占几成：' + (p === null ? '没填过（所以预估利润不显示数）' : p + '%（' + (c.by === 'ai' ? '你估的' + (c.why ? '：' + c.why : '') : '家里人自己填的') + '）'));
+    L.push('开张投入：' + (st.equipmentFen ? yuan(st.equipmentFen) : '没填') + (st.equipSame === true ? '（和工具大件是同一批，只算一遍）' : st.equipSame === false ? '（和工具大件是两回事，加起来算）' : ''));
+    var pl = window.Stall.places().map(function (x) { return x.name; });
+    L.push('出摊地点：' + (pl.length ? pl.join('、') : '没加过'));
+    ctx.setText = '设置：' + L.join('；') + '。';
+  }
+
+  /** 一笔账写成一行（不带编号） */
+  function lineOf(r, st) {
+    var f, t;
+    if (r.type === 'trip') {
+      t = window.Stall.placeName(r);
+      return '出摊 ' + A.hhmm(r.startTs) + ' 到 ' + (r.endTs ? A.hhmm(r.endTs) + '，' + C.durText(C.tripMinutes(r, Date.now())) : '现在（还没收摊）') + (t ? '，在' + t : '') + (r.auto ? '（自动开始的）' : '');
+    }
+    if (r.type === 'extra') return (r.total ? '登记一共收了 ' : '另外多收的 ') + yuan(r.amountFen) + (r.total ? '' : ' ' + (PER[r.session] || '')) + (r.note ? '（' + r.note + '）' : '') + lateNote(r);
+    if (r.type === 'sale') return '卖 ' + skuText(r) + '×' + r.qty + ' ' + yuan(r.qty * r.priceFen) + ' ' + (PER[r.session] || '') + (r.noTime ? '' : ' ' + A.hhmm(r.at || r.ts)) + (r.via === 'ai' ? '（你记的）' : '');
+    if (r.type === 'stock') return '盘点 ' + skuText(r) + ' 带 ' + r.brought + ' 剩 ' + (r.left === null || r.left === undefined ? '还没填' : r.left) + (C.stockSold(r) > 0 ? '，卖了 ' + yuan(C.stockSold(r) * (r.priceFen || 0)) : '');
+    if (r.type === 'purchase') return '买 ' + A.purchaseText(r) + ' ' + yuan(r.amountFen) + (r.oneTime ? '（工具大件）' : '（材料）') + lateNote(r);
+    if (r.type === 'rest') return '标了没出摊：' + window.Stall.restText(r);
+    if (r.type === 'goal') { var g = C.goalOf({ type: r.goalType, bowls: r.bowls, revenueFen: r.revenueFen, profitFen: r.profitFen }); return '单独设了这天的目标' + (g ? '：' + (g.type === 'bowls' ? g.bowls + ' ' + A.mainUnit() : yuan(g.revenueFen)) : ''); }
+    if (r.type === 'life') { f = cardInfo(r); return (f.loan ? '借还：' : '家里：') + f.title + ' ' + (f.isIn ? '+' : '-') + yuan(f.fen); }
+    return '';
+  }
+  // 不是当天记的，说一声是哪天补的（查重复、补错日子时有用）
+  function lateNote(r) { var d = C.localDate(r.ts || 0); return r.ts && d !== r.date ? '，' + md(d) + ' ' + A.hhmm(r.ts) + ' 记的' : ''; }
+
+  /** 把一批账按天写出来，带编号；卖的同一天、同一规格、同一时段、同一价钱的合成一行（编号连着） */
+  function writeDays(ctx, list, st, recs, single) {
+    var byDay = {}, out = [], ORDER = { rest: 0, trip: 1, goal: 2, extra: 3, sale: 4, stock: 5, purchase: 6, life: 7 };
+    list.forEach(function (r) { (byDay[r.date] = byDay[r.date] || []).push(r); });
+    function key(r) {
+      if (ctx.byId[r.id]) return ctx.byId[r.id];
+      var k = 'k' + (++ctx.kn);
+      ctx.recIds[k] = { id: r.id, type: r.type, date: r.date, dir: r.dir, cat: r.cat, total: !!r.total };
+      return (ctx.byId[r.id] = k);
+    }
+    Object.keys(byDay).sort().reverse().forEach(function (date) {
+      var rs = byDay[date].sort(function (a, b) { return ORDER[a.type] - ORDER[b.type] || (a.startTs || a.at || a.ts || 0) - (b.startTs || b.at || b.ts || 0); });
+      var d = C.summarizeDay(recs, date, st, { now: Date.now() }), head = [];
+      if (d.operated) head.push('营收 ' + yuan(d.revenueFen) + (d.total ? '（登记的总数，点的有 ' + yuan(d.tapFen) + '）' : ''), '卖 ' + d.totalItems + ' 份');
+      if (d.purchaseFen) head.push('买材料 ' + yuan(d.purchaseFen));
+      if (d.oneTimeFen) head.push('工具大件 ' + yuan(d.oneTimeFen));
+      out.push('【' + date + ' ' + wday(date) + '】' + head.join('，'));
+      var groups = {}, rows = [];
+      rs.forEach(function (r) {
+        if (r.type !== 'sale' || (single && date === ctx.bizToday)) { rows.push([r]); return; }
+        var k = [r.skuId, r.session, r.priceFen, r.trip || ''].join('|');
+        if (groups[k]) groups[k].push(r); else rows.push(groups[k] = [r]);
+      });
+      rows.forEach(function (g) {
+        if (g.length === 1) { out.push(key(g[0]) + '|' + lineOf(g[0], st)); return; }
+        var ks = g.map(key), qty = 0, t = [];
+        g.forEach(function (r) { qty += r.qty; if (!r.noTime) t.push(r.at || r.ts); });
+        t.sort();
+        var run = ks.every(function (k, i) { return !i || Number(k.slice(1)) === Number(ks[i - 1].slice(1)) + 1; });
+        out.push((run ? ks[0] + '~' + ks[ks.length - 1] : ks.join(',')) + '|卖 ' + skuText(g[0]) + ' ' + g.length + ' 笔共 ' + qty + ' ' + A.unitOfProduct(g[0].productId) + ' ' + yuan(qty * g[0].priceFen) + ' ' + (PER[g[0].session] || '') +
+          (t.length ? ' ' + A.hhmm(t[0]) + (t.length > 1 ? '～' + A.hhmm(t[t.length - 1]) : '') : ''));
+      });
     });
-    ctx.recent = lines.map(function (x) {
-      if (typeof x === 'string') return x;
-      return x.ids.join(',') + '|' + x.r.date.slice(5) + '|摊上|' + x.f.title + ' ' + (per[x.r.session] || '') + ' 共 ' + x.ids.length + ' 笔 ' + x.qty + ' ' + A.unitOfProduct(x.r.productId) + '（合在一行，编号挑一个用）|+' + yuan(x.fen);
+    return out.join('\n');
+  }
+  var KINDS = /^(sale|extra|purchase|life|stock|trip|rest|goal)$/;
+  function detailText(ctx, recs, st) {
+    ctx.byId = {}; ctx.kn = 0;
+    var live = recs.filter(function (r) { return !r.deleted && r.date && KINDS.test(r.type); });
+    var from = live.length > 1500 ? C.dateMinus(ctx.today, DETAIL_DAYS - 1) : '0000-00-00';
+    var list = live.filter(function (r) { return r.date >= from; });
+    ctx.recentRange = from === '0000-00-00' ? '从开张到现在，全部' : from + ' 到今天，更早的要用 look 翻';
+    ctx.recent = writeDays(ctx, list, st, recs, true);
+    var gone = recs.filter(function (r) { return r.deleted && KINDS.test(r.type) && Date.now() - (r.deletedTs || 0) < 7 * 86400000; })
+      .sort(function (a, b) { return b.deletedTs - a.deletedTs; }).slice(0, 15);
+    if (gone.length) ctx.recent += '\n最近 7 天删掉的（能找回）：\n' + gone.map(function (r) {
+      var k = 'k' + (++ctx.kn); ctx.recIds[k] = { id: r.id, type: r.type, date: r.date, dir: r.dir, cat: r.cat, total: !!r.total, gone: true };
+      return k + '|' + r.date + ' ' + lineOf(r, st);
     }).join('\n');
   }
+  function auditText(ctx, recs, st) {
+    ctx.audit = C.audit(recs, st, ctx.today, Date.now()).map(function (x) {
+      var ks = x.ids.map(function (id) { return ctx.byId[id]; }).filter(Boolean);
+      return '- ' + x.text + (ks.length ? ' [' + ks.join(',') + ']' : '');
+    }).join('\n');
+  }
+  function lookText(ctx, recs, st, look) {
+    var live = recs.filter(function (r) {
+      if (r.deleted || !r.date || !KINDS.test(r.type) || r.date < look.from || r.date > look.to) return false;
+      return !look.find || lineOf(r, st).indexOf(look.find) >= 0;
+    });
+    var buy = 0, tool = 0, sold = 0, qty = 0, home = 0, homeIn = 0, n = 0, eggs = 0, by = {};
+    live.forEach(function (r) {
+      if (r.type === 'purchase') {
+        if (r.oneTime) tool += r.amountFen; else buy += r.amountFen;
+        var k = A.purchaseText(r), x = by[k] || (by[k] = { n: 0, fen: 0 }); x.n++; x.fen += r.amountFen;
+      } else if (r.type === 'stock') eggs += C.inFen(r);
+      else if (r.type === 'sale') { sold += r.qty * r.priceFen; qty += r.qty; }
+      else if (r.type === 'life' && !C.isLoan(r)) { if (r.dir === 'in') homeIn += r.amountFen; else home += r.amountFen; }
+      n++;
+    });
+    var T = look.find ? null : C.summarizeRange(recs, st, look.from, look.to, Date.now()).totals;
+    var sum = [];
+    if (T) sum.push('营收 ' + yuan(T.revenueFen), '出摊 ' + T.operatingDays + ' 天');
+    if (qty) sum.push('点的一共 ' + qty + ' 份 ' + yuan(sold));
+    if (eggs) sum.push('盘点卖掉的 ' + yuan(eggs));
+    if (buy) sum.push('材料 ' + yuan(buy));
+    if (tool) sum.push('工具大件 ' + yuan(tool));
+    if (buy && tool) sum.push('买东西合计 ' + yuan(buy + tool));
+    if (home) sum.push('家里支出 ' + yuan(home));
+    if (homeIn) sum.push('家里收入 ' + yuan(homeIn));
+    var shown = live.sort(function (a, b) { return a.date < b.date ? 1 : -1; }).slice(0, 1500);
+    ctx.looked = (look.from === '0000-00-00' ? '从开张' : look.from) + ' 到 ' + look.to + (look.find ? '，带「' + look.find + '」的' : '') + '：共 ' + n + ' 笔。合计：' + (sum.join('，') || '没有') + '。\n' +
+      (Object.keys(by).length ? '买的按名字：' + Object.keys(by).sort(function (a, b) { return by[b].fen - by[a].fen; }).slice(0, 60).map(function (k) { return k + ' ' + by[k].n + ' 笔 ' + yuan(by[k].fen); }).join('、') + '。\n' : '') + writeDays(ctx, shown, st, recs, false);
+  }
+  /** 首页上她正看着的那几个数 */
+  function screenText(ctx, recs, st) {
+    var d = C.summarizeDay(recs, ctx.bizToday, st, { now: Date.now() }), est = C.estProfit(d.revenueFen, st), g = C.progress(d, st), L = [];
+    L.push('今天营收 ' + yuan(d.revenueFen) + (d.total ? '（登记的总数 ' + yuan(d.total.amountFen) + '，点的 ' + yuan(d.tapFen) + '）' : '（点的和补记的加起来）'));
+    L.push('今天卖了 ' + d.totalItems + ' 份' + (d.totalItems ? '：' + Object.keys(d.bySku).map(function (k) { return d.bySku[k].name + ' ' + d.bySku[k].qty; }).join('、') : ''));
+    L.push('今天买材料 ' + yuan(d.purchaseFen) + (d.oneTimeFen ? '，工具大件 ' + yuan(d.oneTimeFen) : ''));
+    L.push('预估利润 ' + (est === null ? '没显示数（还没填成本占几成）' : '约 ' + yuan(est) + '（营收 × ' + (100 - A.costPct()) + '%）'));
+    if (g) L.push('目标 ' + (g.type === 'bowls' ? g.target + ' 份，还差 ' + g.bowlsLeft + ' 份' : yuan(g.targetFen) + (g.reached ? '，到了' : '，还差 ' + yuan(g.gapFen))));
+    ctx.screen = L.join('\n');
+  }
+  function summaryText(ctx, recs, st) {
+    var L = [], bd = ctx.bizToday, now = Date.now(), td = ctx.today;
+    function row(name, from, to) {
+      var t = C.summarizeRange(recs, st, from, to, now).totals, est = C.estProfit(t.revenueFen, st);
+      L.push(name + '：营收 ' + yuan(t.revenueFen) + '，买材料 ' + yuan(t.purchaseFen + t.fixedFen) + '，工具大件 ' + yuan(t.oneTimeFen) + '，出摊 ' + t.operatingDays + ' 天' +
+        (t.operatingDays ? '，平均每天收 ' + yuan(t.avgRevenueFen) + '、卖主打 ' + t.avgBowls + ' 份' : '') + (t.hours >= 0.5 ? '，每小时收 ' + yuan(t.hourlyFen) : '') + (est !== null ? '，预估利润约 ' + yuan(est) : ''));
+      return t;
+    }
+    var wk = C.rangeOf('week', bd), mo = C.rangeOf('month', bd), lm = C.rangeOf('lastMonth', bd);
+    row('本周（' + md(wk.from) + ' 起）', wk.from, wk.to);
+    row('本月', mo.from, mo.to);
+    row('上个月', lm.from, lm.to);
+    var all = row('从开张到今天', '0000-00-00', td);
+    // 更早的按月给个总数
+    var first = recs.reduce(function (m, r) { return !r.deleted && r.date && r.date < m ? r.date : m; }, td).slice(0, 7), y = Number(lm.from.slice(0, 4)), m = Number(lm.from.slice(5, 7));
+    for (var i = 0; i < 24; i++) {
+      if (--m < 1) { m = 12; y--; }
+      var ym = y + '-' + pad(m); if (ym < first) break;
+      row(ym, ym + '-01', ym + '-31');
+    }
+    var p = C.payback(recs, st, td, now);
+    if (p.investFen > 0) L.push('回本：投进去 ' + yuan(p.investFen) + '，已经收回 ' + yuan(p.earnedFen) + '（营收 ' + yuan(p.revenueFen) + ' − 买材料 ' + yuan(p.purchaseFen) + '），' + (p.reached ? '回本了' : '还差 ' + yuan(p.leftFen) + (p.daysLeft ? '，照现在大概还要出摊 ' + p.daysLeft + ' 天' : '')));
+    var by = {}, names;
+    recs.forEach(function (r) { if (!r.deleted && r.type === 'purchase' && !r.oneTime) { var k = A.purchaseText(r), x = by[k] || (by[k] = { n: 0, fen: 0, last: '' }); x.n++; x.fen += r.amountFen; if (r.date > x.last) x.last = r.date; } });
+    names = Object.keys(by).sort(function (a, b) { return by[b].fen - by[a].fen; });
+    if (names.length) ctx.buys = '从开张到现在材料一共 ' + yuan(all.purchaseFen) + (all.revenueFen ? '，是营收的 ' + Math.round(all.purchaseFen / all.revenueFen * 100) + '%（囤的货也在里面）' : '') + '：' +
+      names.slice(0, 40).map(function (k) { return k + ' ' + yuan(by[k].fen) + (by[k].n > 1 ? '（' + by[k].n + ' 次）' : ''); }).join('、') + (names.length > 40 ? '……' : '');
+    var Lm = C.summarizeLife(recs, td.slice(0, 7) + '-01', td);
+    L.push('本月家里：支出 ' + yuan(Lm.outFen) + '，收入 ' + yuan(Lm.inFen));
+    var byCat = {};
+    recs.forEach(function (r) { if (!r.deleted && r.type === 'life' && r.dir === 'out' && !C.isLoan(r) && r.date >= td.slice(0, 7) + '-01' && r.date <= td) byCat[r.cat] = (byCat[r.cat] || 0) + r.amountFen; });
+    var top = Object.keys(byCat).sort(function (a, b) { return byCat[b] - byCat[a]; }).slice(0, 5);
+    if (top.length) L.push('本月家里花得多的：' + top.map(function (k) { return window.Life.findCat('life', 'out', k)[1] + ' ' + yuan(byCat[k]); }).join('、'));
+    var ln = C.loanSummary(recs);
+    if (ln.owe.length) L.push('我还欠：' + ln.owe.map(function (x) { return x.who + ' ' + yuan(x.fen); }).join('、'));
+    if (ln.owed.length) L.push('别人还欠我：' + ln.owed.map(function (x) { return x.who + ' ' + yuan(x.fen); }).join('、'));
+    ctx.summary = L.join('\n');
+  }
   // 看板（近 30 天）的数，用大白话写给小管家
-  function boardText(ctx, recs, st, ci) {
+  function boardText(ctx, recs, st) {
     var bd = A.bizToday(), from = C.dateMinus(bd, 29);
-    var B = C.boardData(recs, st, from, bd, ci.bySku, Date.now()), o = B.overview, L = [];
+    var B = C.boardData(recs, st, from, bd, Date.now()), o = B.overview, L = [];
     ctx.boardRange = '近 30 天，' + from + ' 到 ' + bd;
     L.push('出摊 ' + o.days + ' 天，没出摊 ' + o.restDays + ' 天' + (o.rate !== null ? '，出摊率 ' + Math.round(o.rate * 100) + '%' : '') +
-      (o.avgProfitFen !== null ? '，平均每天经营利润 ' + yuan(o.avgProfitFen) : '') + (o.avgBowls !== null ? '，平均每天卖主打 ' + Math.round(o.avgBowls) + ' 份' : '') +
-      (o.hourlyFen !== null ? '，平均每小时赚 ' + yuan(o.hourlyFen) : ''));
+      (o.avgRevenueFen !== null ? '，平均每天收 ' + yuan(o.avgRevenueFen) : '') + (o.avgBowls !== null ? '，平均每天卖主打 ' + Math.round(o.avgBowls) + ' 份' : '') +
+      (o.hourlyFen !== null ? '，平均每小时收 ' + yuan(o.hourlyFen) : ''));
     if (B.findings.length) L.push('最值得看的：' + B.findings.join('；'));
     var ps = C.PERIOD_KEYS.map(function (k) { return B.periods[k]; }).filter(function (p) { return p.n; });
     if (ps.length) L.push('早午晚市：' + ps.map(function (p) {
-      return p.name + ' ' + p.n + ' 场，平均每场赚 ' + yuan(p.avgProfitFen) + (p.profitPerHourFen !== null ? '、每小时 ' + yuan(p.profitPerHourFen) : '') + (p.ok ? '' : '（场数少，不准）');
+      return p.name + ' ' + p.n + ' 场，平均每场收 ' + yuan(p.avgRevenueFen) + (p.perHourFen !== null ? '、每小时 ' + yuan(p.perHourFen) : '') + (p.ok ? '' : '（场数少，不准）');
     }).join('；'));
     if (B.peak && B.peak.busiest !== null && B.peak.busiest !== undefined) L.push('最忙的钟点：' + B.peak.busiest + ' 点' + (B.peak.quiet && B.peak.quiet.length ? '；几乎没生意的钟点：' + B.peak.quiet.join('、') + ' 点' : ''));
     var wk = B.week.filter(function (x) { return x.n; });
-    if (wk.length) L.push('星期几（平均每天卖几份/赚多少）：' + wk.map(function (x) { return x.name + ' ' + Math.round(x.avgBowls) + '份/' + yuan(x.avgProfitFen) + (x.ok ? '' : '?'); }).join('，'));
-    if (B.places.length) L.push('在哪儿摆：' + B.places.map(function (x) { return x.name + ' ' + x.n + ' 趟' + (x.profitPerHourFen !== null ? '、每小时赚 ' + yuan(x.profitPerHourFen) : ''); }).join('；'));
+    if (wk.length) L.push('星期几（平均每天卖几份/收多少）：' + wk.map(function (x) { return x.name + ' ' + Math.round(x.avgBowls) + '份/' + yuan(x.avgRevenueFen) + (x.ok ? '' : '?'); }).join('，'));
+    if (B.places.length) L.push('在哪儿摆：' + B.places.map(function (x) { return x.name + ' ' + x.n + ' 趟' + (x.perHourFen !== null ? '、每小时收 ' + yuan(x.perHourFen) : ''); }).join('；'));
     var it = B.items;
     if (it.ok) L.push('卖什么：' + (it.mainName ? it.mainName + ' 共 ' + it.mainTotal + ' ' + it.mainUnit + '（' + it.sizes.map(function (z) { return z.name + ' ' + Math.round(z.share * 100) + '%'; }).join('、') + '）' : '') +
       (it.others.length ? '；' + it.others.map(function (x) { return x.name + ' ' + x.qty + x.unit + '（每趟约 ' + Math.round(x.perTrip * 10) / 10 + '）'; }).join('、') : ''));
-    if (B.rest && B.rest.days) L.push('没出摊的 ' + B.rest.days + ' 天，估计少赚 ' + yuan(B.rest.lostFen));
+    if (B.rest && B.rest.days) L.push('没出摊的 ' + B.rest.days + ' 天，估计少收 ' + yuan(B.rest.lostFen));
     ctx.board = L.join('\n');
   }
 
   // ---------- 联网问 DeepSeek ----------
-  function ask(text, history) {
-    var c = cfg(), ctx = context();
-    var hist = history.slice(-8).map(function (m) { return (m.role === 'user' ? '用户：' : '你：') + (m.text || ''); }).join('\n');
-    var user = (hist ? '前面说过（只作参考，不要重复记）：\n' + hist + '\n\n' : '') + '这次用户说：' + text;
+  /** 用哪个模型：自己在「高级」里填过就用填的；没填就先试上次能用的，再试别的 */
+  function modelsOf(c, pic) {
+    var own = (c.model || '').trim();
+    if (own && own !== 'deepseek-chat') return [own];
+    if (pic) return [PIC_MODEL];
+    return c.okModel ? [c.okModel].concat(MODELS.filter(function (m) { return m !== c.okModel; })) : MODELS.slice();
+  }
+  function post(c, key, model, body, ms) {
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 45000);
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, ms);
+    var b = Object.assign({ model: model, stream: false }, body);
+    if (/^deepseek-(flash|v\d)/.test(model)) b.thinking = { type: 'disabled' };   // 新模型默认会先想很久，记账用不着
     return fetch((c.base || DEF.base).replace(/\/+$/, '') + '/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key },
-      body: JSON.stringify({
-        model: c.model || DEF.model,
-        messages: [{ role: 'system', content: Core.systemPrompt(ctx) }, { role: 'user', content: user }],
-        response_format: { type: 'json_object' }, temperature: 0.2, max_tokens: 1200, stream: false
-      }),
-      signal: ctrl ? ctrl.signal : undefined
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+      body: JSON.stringify(b), signal: ctrl ? ctrl.signal : undefined
     }).then(function (res) {
-      clearTimeout(timer);
-      if (!res.ok) return res.text().then(function (body) { throw { status: res.status, body: body }; });
-      return res.json();
+      if (!res.ok) return res.text().then(function (t) { clearTimeout(timer); throw { status: res.status, body: t }; });
+      return res.json().then(function (j) { clearTimeout(timer); return j; });
     }, function (e) {
       clearTimeout(timer);
       throw { net: true, abort: e && e.name === 'AbortError' };
-    }).then(function (j) {
-      var content = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-      var obj = Core.parse(content);
-      if (!obj) throw { parse: true };
-      return { result: Core.normalize(obj, ctx), ctx: ctx };
     });
+  }
+  /** 一个模型不认就换下一个；哪个通了记下来，下次直接用 */
+  function call(key, body, ms, pic) {
+    var c = cfg(), list = modelsOf(c, pic), i = 0;
+    function go() {
+      var m = list[i++];
+      return post(c, key, m, body, ms).then(function (j) {
+        if (!pic && list.length > 1 && c.okModel !== m) { var c2 = cfg(); c2.okModel = m; saveCfg(c2); }
+        return j;
+      }, function (e) {
+        if (i < list.length && (e.status === 400 || e.status === 404 || e.status === 422)) return go();
+        throw e;
+      });
+    }
+    return go();
+  }
+  // 说过的话：连同问的、做了什么一起给，这样「好」「就这么改」接得上
+  function histText(history) {
+    return history.slice(-10).map(function (m) {
+      if (m.role === 'user') return '用户：' + (m.text || '');
+      var did = (m.acts || []).filter(function (a) { return !a.undone; }).map(function (a) { return a.t === 'recs' ? a.title : a.label || ''; }).concat((m.ids || []).map(function (id) { var r = rec(id); return r && !r.deleted ? '记了 ' + cardInfo(r).title + ' ' + yuan(cardInfo(r).fen) : ''; })).filter(Boolean);
+      return '你：' + (m.text || '') + (m.ask ? ' ' + m.ask : '') + (did.length ? '（已经做了：' + did.slice(0, 8).join('；') + '）' : '') + (m.pend && !m.pend.done ? '（列给用户看了，还没点「就这么办」）' : '');
+    }).join('\n');
+  }
+  function ask(text, history, pic) {
+    var key = cfg().key, hist = histText(history), rounds = 0;
+    var words = (hist ? '前面说过（只作参考，做过的不要再做一遍）：\n' + hist + '\n\n' : '') + '这次用户' + (pic ? '发来一张截图' + (text ? '，说：' + text : '，看看上面是哪天、一共收了多少，记上') : '说：' + text);
+    function go(look) {
+      var ctx = context(look);
+      var body = {
+        messages: [{ role: 'system', content: Core.systemPrompt(ctx) },
+          { role: 'user', content: pic ? [{ type: 'text', text: words }, { type: 'image_url', image_url: { url: pic } }] : words + (look ? '\n\n（要翻的账已经放在说明最后「你刚才要翻的账」里了，这次直接回答，别再 look）' : '') }],
+        response_format: { type: 'json_object' }, temperature: 0.2, max_tokens: 8000
+      };
+      return call(key, body, 90000, !!pic).then(null, function (e) {
+        // 有的模型看图时不认 JSON 这个要求，去掉再试一次（说明里已经要它回 JSON 了）
+        if (!pic || e.status !== 400) throw e;
+        delete body.response_format;
+        return call(key, body, 90000, true);
+      }).then(function (j) {
+        var ch = j && j.choices && j.choices[0], obj = Core.parse(ch && ch.message && ch.message.content);
+        if (!obj) throw ch && ch.finish_reason === 'length' ? { long: true } : { parse: true };
+        var out = Core.normalize(obj, ctx);
+        if (out.look && !out.items.length && rounds < 2) { rounds++; return go(out.look); }
+        return { result: out, ctx: ctx };
+      });
+    }
+    return go(null);
   }
   function errText(e) {
     e = e || {};
+    if (e.long) return '这一下要做的太多了，说不完。分几次说，比如一次只改一天的。';
     if (e.parse) return '没太听懂，换个说法再说一遍试试。';
     if (e.net) {
       if (e.abort) return '等了太久没回音，网络可能不好，再试一次。';
@@ -175,7 +336,9 @@
     if (e.status === 401) return 'DeepSeek 的钥匙不对，或者已经失效了。去「店铺」→「AI 记账」重新填一下。';
     if (e.status === 402) return 'DeepSeek 账户的余额不够了，去 DeepSeek 官网充一点再用。';
     if (e.status === 429) return '说得太快了，DeepSeek 让等一会儿，过一分钟再说。';
-    if (e.status === 400 || e.status === 422) return 'DeepSeek 说请求不对（' + e.status + '）。如果改过「模型」，改回 deepseek-chat 试试。';
+    if (e.pic && (e.status === 400 || e.status === 404 || e.status === 422)) return '这张图 DeepSeek 看不了（' + e.status + '）。直接把截图上的总数告诉我，比如「今天一共收了 380」。';
+    if (e.status === 413) return '图太大了，截短一点再发，或者直接把总数告诉我。';
+    if (e.status === 400 || e.status === 404 || e.status === 422) return 'DeepSeek 说请求不对（' + e.status + '）。去「店铺」→「AI 记账」→「高级」，把「模型」那一格清空再试。';
     if (e.status >= 500) return 'DeepSeek 那边太忙了，过一会儿再试。';
     return '出了点问题（' + (e.status || '未知') + '），再试一次。';
   }
@@ -196,60 +359,321 @@
     }
     return { date: it.date, session: it.period || bestSession(it.date), periodManual: true, noTime: true, trip: '' };
   }
-  function apply(items) {
-    var st = A.settings(), ci = A.costInfo(), ids = [], acts = [], shelfChanged = false;
-    items.forEach(function (it) {
-      var r = null;
-      if (it.kind === 'sale') {
-        r = S.add(Object.assign({ type: 'sale', productId: it.productId, productName: it.productName, skuId: it.skuId, skuName: it.skuName,
-          qty: it.qty, priceFen: it.priceFen, costFen: ci.bySku[it.skuId] || 0, via: 'ai' }, bizFields(it)));
-      } else if (it.kind === 'income') {
-        r = S.add(Object.assign({ type: 'extra', amountFen: it.amountFen, note: it.note, via: 'ai' }, bizFields(it)));
-      } else if (it.kind === 'purchase') {
-        var pr = st.products.filter(function (p) { return p.id === it.product; })[0];
-        r = S.add({ type: 'purchase', date: it.date, category: it.cat, amountFen: it.amountFen, note: it.note,
-          productId: pr ? pr.id : '', productName: pr ? pr.name : '', oneTime: it.product === '__once', via: 'ai' });
-      } else if (it.kind === 'life') {
-        r = S.add({ type: 'life', date: it.date, dir: it.dir, cat: it.cat, amountFen: it.amountFen, note: it.note, via: 'ai' });
-      } else if (it.kind === 'loan') {
-        r = S.add({ type: 'life', date: it.date, dir: it.dir, cat: it.cat, amountFen: it.amountFen, note: '', who: it.who, via: 'ai' });
+  // 改之前的样子（撤销用）：原来有的存 set，原来没有的存 unset（存进 JSON 也不会丢）
+  function backOf(r, patch) {
+    var b = { set: {}, unset: [] };
+    Object.keys(patch).forEach(function (k) { if (r[k] === undefined) b.unset.push(k); else b.set[k] = r[k]; });
+    return b;
+  }
+  function putBack(id, b) {
+    var p = Object.assign({}, b.set);
+    b.unset.forEach(function (k) { p[k] = undefined; });
+    S.update(id, p);
+  }
+  function short(r) { var f = r.type === 'trip' || r.type === 'rest' || r.type === 'goal' || r.type === 'stock' ? null : cardInfo(r); return f ? f.title : lineOf(r, A.settings()); }
+  /** 一批账合起来说：「4 笔：碗、勺…… 共 ¥120」 */
+  function sumText(list) {
+    var names = [], fen = 0;
+    list.forEach(function (r) { var n = short(r); if (names.indexOf(n) < 0) names.push(n); if (r.type === 'sale') fen += r.qty * r.priceFen; else fen += r.amountFen || 0; });
+    return names.slice(0, 3).join('、') + (names.length > 3 ? ' 等' : '') + (fen ? '，共 ' + yuan(fen) : '');
+  }
+  /** 改了哪些，用大白话写：「份数 3 → 6」 */
+  function diffText(r, patch) {
+    var L = [], cat = function (k) { return r.type === 'purchase' ? A.catName(k) : window.Life.findCat('life', r.dir === 'in' ? 'in' : 'out', k)[1]; };
+    function add(name, a, b) { if (a !== b) L.push((name ? name + ' ' : '') + a + ' → ' + b); }
+    if ('qty' in patch) add('', r.qty + ' ' + A.unitOfProduct(r.productId), patch.qty + ' ' + A.unitOfProduct(patch.productId || r.productId));
+    if ('skuId' in patch) add('', skuText(r), skuText(patch));
+    if ('priceFen' in patch) add('单价', yuan(r.priceFen), yuan(patch.priceFen));
+    if ('amountFen' in patch) add('', yuan(r.amountFen), yuan(patch.amountFen));
+    if ('note' in patch) add('', r.note || '没写', patch.note || '没写');
+    if ('who' in patch) add('', r.who || '', patch.who);
+    if ('oneTime' in patch) add('', r.oneTime ? '工具大件' : '材料', patch.oneTime ? '工具大件' : '材料');
+    if ('total' in patch) add('', r.total ? '当天总数' : '另外多收的', patch.total ? '当天总数' : '另外多收的');
+    if ('category' in patch && !('note' in patch)) add('', cat(r.category), cat(patch.category));
+    if ('cat' in patch) add('', cat(r.cat), cat(patch.cat));
+    if ('session' in patch) add('', PER[r.session] || '', PER[patch.session]);
+    if ('date' in patch) add('', dayText(r.date), dayText(patch.date));
+    if ('at' in patch && patch.at) add('', r.noTime ? '没写钟点' : A.hhmm(r.at || r.ts), A.hhmm(patch.at));
+    if ('brought' in patch) add('带', r.brought, patch.brought);
+    if ('left' in patch) add('剩', r.left === null || r.left === undefined ? '没填' : r.left, patch.left);
+    if ('startTs' in patch) add('出摊', A.hhmm(r.startTs), A.hhmm(patch.startTs));
+    if ('endTs' in patch) add('收摊', r.endTs ? A.hhmm(r.endTs) : '还没收', patch.endTs ? A.hhmm(patch.endTs) : '还没收');
+    if ('placeId' in patch) add('地点', window.Stall.placeName(r) || '没选', patch.placeName || '没选');
+    return L.join('，');
+  }
+  function countTouch(items) {
+    return items.reduce(function (n, it) { return n + (it.kind === 'del' ? it.ids.length : it.kind === 'edit' ? it.list.length : 0); }, 0);
+  }
+  /** 一次动很多笔：先写清楚要动什么，等她点「就这么办」 */
+  function planText(items) {
+    // 「12月7日 福鼎肉片汤·中碗，共 ¥156」；好几天的写「12月1日到12月7日」
+    function when(list) {
+      var ds = list.map(function (r) { return r.date; }).sort();
+      return dayText(ds[0]) + (ds[0] !== ds[ds.length - 1] ? '到' + dayText(ds[ds.length - 1]) : '') + ' ' + sumText(list);
+    }
+    return items.map(function (it) {
+      if (it.kind === 'del') return '删 ' + it.ids.length + ' 笔：' + when(it.ids.map(rec).filter(Boolean));
+      if (it.kind === 'edit') {
+        var r = rec(it.list[0].id);
+        return '改 ' + it.list.length + ' 笔：' + when(it.list.map(function (x) { return rec(x.id); }).filter(Boolean)) + (r ? '（' + diffText(r, it.list[0].patch) + (it.list.length > 1 ? ' 这样' : '') + '）' : '');
       }
-      else if (it.kind === 'del') {
-        var d = rec(it.id);
-        if (d && !d.deleted) { S.remove(it.id); acts.push({ t: 'del', id: it.id }); }
-      } else if (it.kind === 'edit') {
-        var e = rec(it.id);
-        if (e && !e.deleted) {
-          var back = {}; Object.keys(it.patch).forEach(function (k) { back[k] = e[k] === undefined ? null : e[k]; });
-          var before = cardInfo(e);
-          S.update(it.id, it.patch);
-          acts.push({ t: 'edit', id: it.id, back: back, was: before.title + ' ' + (e.type === 'sale' ? e.qty + ' ' + A.unitOfProduct(e.productId) + ' · ' : '') + C.fmt(before.fen) + ' 元' });
-        }
-      } else if (it.kind === 'price') {
-        var f = C.findSku(st, it.skuId);
-        if (f) {
-          acts.push({ t: 'price', skuId: it.skuId, from: f.sku.priceFen, to: it.priceFen, label: f.product.name + (f.sku.name && f.sku.name !== '默认' ? '·' + f.sku.name : '') });
-          f.sku.priceFen = it.priceFen; shelfChanged = true;
-        }
-      } else if (it.kind === 'addSku') {
-        var pr2 = st.products.filter(function (p) { return p.id === it.productId; })[0];
-        if (pr2 && !pr2.skus.some(function (x) { return x.name === it.name; })) {
-          var sk = S.defaultSku(it.name, it.priceFen);
-          if (pr2.skus.length === 1 && pr2.skus[0].name === '默认') pr2.skus[0].name = pr2.unit === '碗' ? '中碗' : '普通';
-          pr2.skus.push(sk); shelfChanged = true;
-          acts.push({ t: 'addSku', productId: pr2.id, skuId: sk.id, label: pr2.name + '·' + it.name, priceFen: it.priceFen });
-        }
-      } else if (it.kind === 'addProduct') {
-        if (!st.products.some(function (p) { return p.name === it.name; })) {
-          var np = { id: S.uid('p_'), name: it.name, mode: 'sell', unit: it.unit, skus: it.skus.map(function (z) { return S.defaultSku(z.name, z.priceFen); }) };
-          st.products.push(np); shelfChanged = true;
-          acts.push({ t: 'addProduct', productId: np.id, label: it.name, sizes: it.skus.map(function (z) { return (z.name !== '默认' ? z.name + ' ' : '') + C.fmt(z.priceFen) + ' 元'; }).join('、') });
-        }
+      return '';
+    }).filter(Boolean);
+  }
+
+  /**
+   * 照着整理好的几件事去做。
+   * 返回 { ids: 新记的账, acts: 做了什么（带撤销要用的东西）, skipped: 没做成的 }
+   */
+  function apply(items) {
+    var st = A.settings(), ids = [], acts = [], skipped = [], save = false;
+    function setAct(icon, label, sub, key, old) { acts.push({ t: 'set', icon: icon, label: label, sub: sub, key: key, old: old === undefined ? null : JSON.stringify(old) }); }
+    // 地点、分类：只记动过的那一个，撤销时不碰后来加的
+    function oneAct(icon, label, sub, key, p) { acts.push({ t: 'one', icon: icon, label: label, sub: sub, key: key, id: p.id, was: p._new ? null : JSON.stringify(p), at: st[key].indexOf(p) }); }
+    function changed(title, list) { acts.push(Object.assign({ t: 'recs', title: title }, list)); }
+    function skuOf(it) { return C.findSku(st, it.skuId); }
+    function prod(id) { return st.products.filter(function (p) { return p.id === id; })[0]; }
+    function placeOf(name) { return name ? window.Stall.addPlace(name) : null; }
+    /** 出摊时间变了：那天有钟点的卖货，重新看看落在哪一趟 */
+    function relink(date) {
+      var list = C.tripsOn(S.get().records, date), backs = [];
+      if (list.length) S.get().records.forEach(function (r) {
+        if (r.deleted || r.type !== 'sale' || r.date !== date || r.noTime) return;
+        var t = C.tripAt(list, r.at || r.ts, Date.now());
+        if (t && t.id !== r.trip) { backs.push({ id: r.id, back: backOf(r, { trip: 1 }) }); S.update(r.id, { trip: t.id }); }
+      });
+      return backs;
+    }
+
+    items.forEach(function (it) {
+      var r = null, f, p, old, a, b;
+      switch (it.kind) {
+        case 'sale':
+          r = S.add(Object.assign({ type: 'sale', productId: it.productId, productName: it.productName, skuId: it.skuId, skuName: it.skuName, qty: it.qty, priceFen: it.priceFen, via: 'ai' }, bizFields(it)));
+          break;
+        case 'income':
+          r = S.add(Object.assign({ type: 'extra', amountFen: it.amountFen, note: it.note, via: 'ai' }, bizFields(it)));
+          break;
+        case 'total':
+          a = A.saveTotal(it.date, it.amountFen);
+          if (!a.old) ids.push(a.id);
+          else if (a.old.amountFen === it.amountFen) skipped.push(dayText(it.date) + '已经登记过一共收了 ' + yuan(it.amountFen) + ' 了，没变');
+          else {
+            b = { set: {}, unset: [] };
+            Object.keys(a.old).forEach(function (k) { if (a.old[k] === undefined) b.unset.push(k); else b.set[k] = a.old[k]; });
+            changed(dayText(it.date) + '一共收了', { icon: 'receipt', sub: yuan(a.old.amountFen) + ' → ' + yuan(it.amountFen), backs: [{ id: a.id, back: b }] });
+          }
+          break;
+        case 'purchase':
+          p = it.again ? null : A.dupBuy(it.note, it.amountFen, it.date);
+          if (p) { skipped.push('「' + it.note + '」' + yuan(it.amountFen) + '，' + dayText(p.date) + '已经记过一笔了。真的又买了一次，就说「再记一笔」'); break; }
+          r = A.addBuy({ note: it.note, fen: it.amountFen, date: it.date, cat: it.cat, kind: it.tool === null ? '' : it.tool ? 'once' : 'use' });
+          S.update(r.id, { via: 'ai' });
+          break;
+        case 'life':
+          r = S.add({ type: 'life', date: it.date, dir: it.dir, cat: it.cat, amountFen: it.amountFen, note: it.note, via: 'ai' });
+          break;
+        case 'loan':
+          r = S.add({ type: 'life', date: it.date, dir: it.dir, cat: it.cat, amountFen: it.amountFen, note: '', who: it.who, via: 'ai' });
+          break;
+
+        case 'del':
+          a = it.ids.map(rec).filter(function (x) { return x && !x.deleted; });
+          if (!a.length) { skipped.push('要删的那一笔已经不在了'); break; }
+          b = a.length === 1 && /^(sale|extra|purchase|life)$/.test(a[0].type) ? '' : a.length > 1 ? '删了 ' + a.length + ' 笔' : '删了：' + short(a[0]);
+          old = sumText(a);
+          a.forEach(function (x) { S.remove(x.id); });
+          if (!b) acts.push({ t: 'del', id: a[0].id });
+          else changed(b, { icon: 'trash', sub: a.length > 1 ? old : dayText(a[0].date), dels: a.map(function (x) { return x.id; }) });
+          break;
+        case 'restore':
+          a = it.ids.map(rec).filter(function (x) { return x && x.deleted; });
+          if (!a.length) { skipped.push('要找回的那一笔没删过'); break; }
+          a.forEach(function (x) { S.restore(x.id); });
+          changed('找回了 ' + a.length + ' 笔', { icon: 'undo', sub: sumText(a), adds: a.map(function (x) { return x.id; }) });
+          break;
+        case 'edit':
+          var backs = [], firstDiff = '', names = [], one = null;
+          it.list.forEach(function (x) {
+            var e = rec(x.id), patch = Object.assign({}, x.patch);
+            if (!e || e.deleted) return;
+            if (patch.time) {                                   // 改钟点：时段、在哪一趟跟着变
+              var d = patch.date || e.date, at = C.tsAt(d, patch.time);
+              if (C.periodOf(at, st.periods) === 'pm' && patch.time < st.periods.am) at += 86400000;   // 零点以后的还算那天晚市
+              var tr = C.tripAt(C.tripsOn(S.get().records, d), at, Date.now());
+              delete patch.time;
+              if (at > Date.now() + 60000) { skipped.push('不能改成还没到的时间'); return; }
+              Object.assign(patch, { at: at, noTime: undefined, session: patch.session || C.periodOf(at, st.periods), trip: tr ? tr.id : '' });
+            }
+            if (patch.total === undefined && 'total' in patch) Object.assign(patch, window.Stall.tripFields(patch.date || e.date));   // 总数改回「另外多收的」
+            if (patch.note !== undefined && e.type === 'purchase' && !patch.category) patch.category = C.guessCat(patch.note);
+            Object.keys(patch).forEach(function (k) { if (patch[k] === e[k] && patch[k] !== undefined) delete patch[k]; });
+            var df = diffText(e, patch);
+            if (!Object.keys(patch).length) return;
+            backs.push({ id: e.id, back: backOf(e, patch) });
+            if (!firstDiff) { firstDiff = df; one = e; }
+            if (names.indexOf(short(e)) < 0) names.push(short(e));
+            S.update(e.id, patch);
+          });
+          if (!backs.length) { skipped.push('本来就是这样，没变'); break; }
+          changed(backs.length === 1 ? '改了：' + names[0] : '改了 ' + backs.length + ' 笔', { icon: 'edit', sub: (backs.length === 1 ? dayText(one.date) + '，' : names.slice(0, 3).join('、') + (names.length > 3 ? ' 等' : '') + '；') + firstDiff, backs: backs });
+          break;
+
+        case 'open':
+          p = window.Stall.current();
+          if (p) { skipped.push('已经在出摊了（' + A.hhmm(p.startTs) + ' 开始）'); break; }
+          a = it.start ? C.tsAt(A.today(), it.start) : Date.now();
+          if (a > Date.now() + 60000) { skipped.push('出摊时间不能晚于现在'); break; }
+          window.Stall.closeStale();
+          p = placeOf(it.place);
+          r = window.Stall.startTrip({ startTs: a, placeId: p ? p.id : '' });
+          changed('开始出摊', { icon: 'store', sub: A.hhmm(a) + ' 开始' + (p ? '，在' + p.name : ''), adds: [r.id] });
+          r = null; break;
+        case 'close':
+          p = window.Stall.current();
+          if (!p) { skipped.push('现在没在出摊，不用收摊'); break; }
+          a = it.end ? C.tsAt(p.date, it.end) : Date.now();
+          if (a <= p.startTs) a += 86400000;
+          if (a > Date.now() + 60000 || a <= p.startTs) { skipped.push('收摊时间不对'); break; }
+          b = backOf(p, { endTs: a });
+          S.update(p.id, { endTs: a });
+          changed('收摊', { icon: 'store', sub: A.hhmm(p.startTs) + ' 到 ' + A.hhmm(a) + '，' + C.durText(C.tripMinutes(p, a)), backs: [{ id: p.id, back: b }] });
+          break;
+        case 'trip':
+          var t = it.id ? rec(it.id) : null, date = t ? t.date : it.date;
+          if (it.id && (!t || t.deleted)) { skipped.push('没找到要改的那一趟'); break; }
+          var s0 = it.start ? C.tsAt(date, it.start) : t.startTs, e0 = it.end ? C.tsAt(date, it.end) : t && t.endTs;
+          if (e0 && e0 <= s0 && it.end) e0 += 86400000;
+          if (s0 > Date.now() + 60000 || (e0 && (e0 > Date.now() + 60000 || e0 <= s0))) { skipped.push(dayText(date) + '那一趟的时间不对，没改'); break; }
+          p = placeOf(it.place);
+          a = { startTs: s0, endTs: e0 || null };
+          if (it.place !== undefined) { a.placeId = p ? p.id : ''; a.placeName = p ? p.name : ''; }
+          if (t) {
+            Object.keys(a).forEach(function (k) { if (a[k] === t[k]) delete a[k]; });
+            if (!Object.keys(a).length) { skipped.push('那一趟本来就是这样，没变'); break; }
+            if (t.auto) a.auto = undefined;
+            old = diffText(t, a);
+            b = [{ id: t.id, back: backOf(t, a) }];
+            S.update(t.id, a);
+            changed('改了' + dayText(date) + '的出摊时间', { icon: 'clock', sub: old, backs: b.concat(relink(date)) });
+          } else {
+            r = window.Stall.startTrip({ startTs: s0, placeId: p ? p.id : '' });
+            S.update(r.id, { endTs: e0, via: 'ai' });
+            changed('补了一趟出摊', { icon: 'clock', sub: dayText(date) + ' ' + A.hhmm(s0) + ' 到 ' + A.hhmm(e0) + (p ? '，在' + p.name : ''), adds: [r.id], backs: relink(date) });
+            r = null;
+          }
+          break;
+        case 'rest':
+          if (window.Stall.worked(it.date)) { skipped.push(dayText(it.date) + '出过摊了，没标'); break; }
+          a = S.get().records.filter(function (x) { return !x.deleted && x.type === 'rest' && x.date === it.date; });
+          a.forEach(function (x) { S.remove(x.id); });
+          b = { type: 'rest', date: it.date, reason: it.reason }; if (it.note) b.note = it.note;
+          r = S.add(b);
+          changed(dayText(it.date) + '没出摊', { icon: 'moon', sub: window.Stall.restText(r), adds: [r.id], dels: a.map(function (x) { return x.id; }) });
+          r = null; break;
+        case 'unrest':
+          a = S.get().records.filter(function (x) { return !x.deleted && x.type === 'rest' && x.date === it.date; });
+          if (!a.length) { skipped.push(dayText(it.date) + '没标过没出摊'); break; }
+          a.forEach(function (x) { S.remove(x.id); });
+          changed('去掉「没出摊」', { icon: 'undo', sub: dayText(it.date), dels: a.map(function (x) { return x.id; }) });
+          break;
+
+        case 'goal':
+          b = it.type === 'bowls' ? it.bowls + ' ' + A.mainUnit() : yuan(it.revenueFen);
+          if (!(it.bowls || it.revenueFen)) b = '不设目标';
+          var bd = A.bizToday();
+          a = S.get().records.filter(function (x) { return !x.deleted && x.type === 'goal' && x.date === bd; });
+          a.forEach(function (x) { S.remove(x.id); });
+          if (it.everyday) {
+            old = JSON.stringify(st.goal || {});
+            st.goal = { type: it.type, revenueFen: it.revenueFen, bowls: it.bowls }; save = true;
+            changed('每天目标：' + b, { icon: 'target', sub: '首页的目标跟着变了', dels: a.map(function (x) { return x.id; }), goal: old });
+          } else {
+            r = S.add({ type: 'goal', date: bd, goalType: it.type, revenueFen: it.revenueFen, bowls: it.bowls });
+            changed('今天目标：' + b, { icon: 'target', sub: '只改今天', adds: [r.id], dels: a.map(function (x) { return x.id; }) });
+            r = null;
+          }
+          break;
+        case 'cost':
+          old = st.costPct; a = A.costPct();
+          setAct('tag', it.pct === null ? '不估成本了' : '成本占 ' + it.pct + '%', it.pct === null ? '预估利润不再显示' : (a === null ? '' : '原来 ' + a + '%。') + (it.why || '预估利润按这个算'), 'costPct', old);
+          A.setCost(it.pct, 'ai', it.why);
+          break;
+        case 'invest':
+          if (it.amountFen !== undefined && it.amountFen !== st.equipmentFen) { setAct('store', '开张投入：' + yuan(it.amountFen), '原来 ' + yuan(st.equipmentFen || 0), 'equipmentFen', st.equipmentFen); st.equipmentFen = it.amountFen; save = true; }
+          if (it.same !== undefined && it.same !== st.equipSame) { setAct('store', it.same ? '开张投入和工具大件是同一批' : '开张投入和工具大件是两回事', it.same ? '回本只算一遍' : '回本加起来算', 'equipSame', st.equipSame); st.equipSame = it.same; save = true; }
+          break;
+        case 'periods':
+          setAct('clock', '早午晚市的钟点', '早市 ' + it.am + '，午市 ' + it.noon + '，晚市 ' + it.pm + ' 开始', 'periods', st.periods);
+          st.periods = { am: it.am, noon: it.noon, pm: it.pm }; save = true;
+          break;
+        case 'place':
+          a = window.Stall.places(); p = a.filter(function (x) { return x.name === it.name; })[0];
+          if (it.op !== 'add' && !p) { skipped.push('没有「' + it.name + '」这个地点'); break; }
+          if (it.op === 'add' && p) { skipped.push('已经有「' + it.name + '」这个地点了'); break; }
+          if (it.op === 'rename' && a.some(function (x) { return x.name === it.to; })) { skipped.push('已经有「' + it.to + '」了，要合成一个去「店铺」里合'); break; }
+          if (it.op === 'add') { p = window.Stall.addPlace(it.name); p = { id: p.id, _new: 1 }; }
+          oneAct('pin', it.op === 'add' ? '加了地点：' + it.name : it.op === 'del' ? '不用的地点：' + it.name : '地点改名：' + it.to, it.op === 'rename' ? '原来叫 ' + it.name : it.op === 'del' ? '以前那几趟还记着这个地方' : '', 'places', p);
+          if (it.op === 'del') st.places = a.filter(function (x) { return x !== p; }); else if (it.op === 'rename') p.name = it.to;
+          save = true; break;
+        case 'cat':
+          a = st.customCats || (st.customCats = []);
+          p = a.filter(function (x) { return x.book === it.dir && x.name === it.name; })[0];
+          b = window.Life.cats(it.dir).map(function (x) { return x[1]; });
+          if (it.op === 'add' ? b.indexOf(it.name) >= 0 : !p || p.hidden) { skipped.push(it.op === 'add' ? '已经有「' + it.name + '」这个分类了' : '「' + it.name + '」不是自己加的分类，动不了'); break; }
+          if (it.op === 'rename' && b.indexOf(it.to) >= 0) { skipped.push('已经有「' + it.to + '」这个分类了'); break; }
+          if (it.op === 'add' && !p) { a.push({ id: S.uid('c_'), book: it.dir, name: it.name, icon: I.POOL[0] }); p = { id: a[a.length - 1].id, _new: 1 }; }
+          oneAct('tag', (it.op === 'add' ? '加了分类：' : it.op === 'del' ? '不显示分类：' : '分类改名：') + (it.op === 'rename' ? it.to : it.name), it.op === 'del' ? '以前记的账还在' : it.op === 'add' ? '图标可以自己在「+」里换' : '原来叫 ' + it.name, 'customCats', p);
+          if (it.op === 'add') { if (!p._new) p.hidden = false; }
+          else if (it.op === 'del') p.hidden = true; else p.name = it.to;
+          save = true; break;
+
+        case 'price':
+          f = skuOf(it); if (!f) break;
+          acts.push({ t: 'price', skuId: it.skuId, from: f.sku.priceFen, to: it.priceFen, label: C.skuLabel(f.product, f.sku) });
+          f.sku.priceFen = it.priceFen; save = true;
+          break;
+        case 'main':
+          f = skuOf(it); if (!f) break;
+          setAct('store', '主打：' + C.skuLabel(f.product, f.sku), '', 'mainSkuId', st.mainSkuId);
+          st.mainSkuId = it.skuId; save = true;
+          break;
+        case 'addSku': case 'addProduct': case 'delSku': case 'delProduct': case 'rename':
+          p = it.productId ? prod(it.productId) : null;
+          if (it.kind !== 'addProduct' && !p) break;
+          old = JSON.stringify(p || null); a = p ? st.products.indexOf(p) : -1; b = st.mainSkuId;
+          var label = '', sub = '';
+          if (it.kind === 'addSku') {
+            if (p.skus.some(function (x) { return x.name === it.name; })) break;
+            if (p.skus.length === 1 && p.skus[0].name === '默认') p.skus[0].name = p.unit === '碗' ? '中碗' : '普通';
+            p.skus.push(S.defaultSku(it.name, it.priceFen)); label = '加规格：' + p.name + '·' + it.name; sub = C.fmt(it.priceFen) + ' 元';
+          } else if (it.kind === 'addProduct') {
+            if (st.products.some(function (x) { return x.name === it.name; })) break;
+            p = { id: S.uid('p_'), name: it.name, mode: 'sell', unit: it.unit, skus: it.skus.map(function (z) { return S.defaultSku(z.name, z.priceFen); }) };
+            st.products.push(p); label = '上新：' + it.name;
+            sub = it.skus.map(function (z) { return (z.name !== '默认' ? z.name + ' ' : '') + C.fmt(z.priceFen) + ' 元'; }).join('、');
+          } else if (it.kind === 'delSku') {
+            f = skuOf(it); if (!f || p.skus.length < 2) break;
+            label = '下架：' + C.skuLabel(p, f.sku); sub = '以前记的账还在';
+            p.skus = p.skus.filter(function (x) { return x.id !== it.skuId; });
+          } else if (it.kind === 'delProduct') {
+            if (st.products.length < 2) break;
+            label = '下架：' + p.name; sub = '以前记的账还在';
+            st.products.splice(a, 1);
+          } else {
+            f = it.skuId ? skuOf(it) : null;
+            label = '改名：' + (it.name || p.name); sub = '原来叫 ' + (f ? f.sku.name : p.name) + (it.unit ? '，单位改成 ' + it.unit : '');
+            if (it.name) { if (f) f.sku.name = it.name; else p.name = it.name; }
+            if (it.unit) p.unit = it.unit;
+          }
+          A.fixMain(); save = true;
+          acts.push({ t: 'shelf', label: label, sub: sub, productId: p.id, was: old, at: a, main: b });
+          break;
       }
       if (r) ids.push(r.id);
     });
-    if (shelfChanged) S.save();
-    return { ids: ids, acts: acts };
+    if (save) S.save();
+    return { ids: ids, acts: acts, skipped: skipped };
   }
 
   // ---------- 一笔账的卡片（每次都按账本里现在的样子画，改过就显示改过的） ----------
@@ -266,19 +690,19 @@
     return window.Life.findCat('life', r.dir === 'in' ? 'in' : 'out', r.cat);
   }
   function cardInfo(r) {
-    var per = { am: '早市', noon: '午市', pm: '晚市' }, PI = { am: 'sunrise', noon: 'sun', pm: 'moon' };
+    var per = PER;
     if (r.type === 'sale') {
       return { icon: I.forProduct(r.productName), tone: 'r', book: '摊上卖的', title: r.productName + (r.skuName && r.skuName !== '默认' ? '·' + r.skuName : ''),
         sub: r.qty + ' ' + A.unitOfProduct(r.productId) + ' · ' + (per[r.session] || '') + ' · ' + dayText(r.date), fen: r.qty * r.priceFen, isIn: true };
     }
     if (r.type === 'extra') {
-      return { icon: PI[r.session] || 'pen', tone: 'o', book: '摊上营业额', title: '登记营业额' + (r.note ? '·' + r.note : ''),
+      if (r.total) return { icon: 'receipt', tone: 'r', book: '摊上营收', title: '一共收了' + (r.note ? '·' + r.note : ''), sub: '当天总数 · ' + dayText(r.date), fen: r.amountFen, isIn: true };
+      return { icon: 'coinIn', tone: 'o', book: '摊上营收', title: '另外多收的' + (r.note ? '·' + r.note : ''),
         sub: (per[r.session] || '') + ' · ' + dayText(r.date), fen: r.amountFen, isIn: true };
     }
     if (r.type === 'purchase') {
-      var c = A.buyCat(r.category);
-      return { icon: c[2], tone: 's', book: '摊上进货', title: A.purchaseText(r),
-        sub: (r.oneTime ? '一次性 · ' : r.productName ? '算给' + r.productName + ' · ' : '') + dayText(r.date), fen: r.amountFen, isIn: false };
+      return { icon: A.buyIcon(r), tone: 's', book: '摊上买的', title: A.purchaseText(r),
+        sub: (r.oneTime ? '工具大件 · ' : '材料 · ') + dayText(r.date), fen: r.amountFen, isIn: false };
     }
     var lc = lifeCat(r);
     if (C.isLoan(r)) {
@@ -303,63 +727,84 @@
       '</div>';
   }
 
-  // 小管家做的事（删、改、改价格、上新）：一张卡片 + 撤销
+  // 小管家做的事（删、改、出摊、货架、设置）：一张卡片 + 撤销
   function actHtml(a, mi, ai) {
     if (a.t === 'del') return cardHtml(a.id, mi);
-    var icon = 'edit', title = '', sub = '', tone = 'o';
-    if (a.t === 'edit') {
-      var r = rec(a.id); if (!r) return '';
-      var f = cardInfo(r);
-      icon = f.icon; tone = f.tone;
-      title = '改了：' + f.title;
-      sub = a.undone ? '已经改回去了' : '原来 ' + a.was + ' → 现在 ' + (r.type === 'sale' ? r.qty + ' ' + A.unitOfProduct(r.productId) + ' · ' : '') + C.fmt(f.fen) + ' 元';
-    } else if (a.t === 'price') {
-      icon = 'tag'; title = '改价格：' + a.label; sub = C.fmt(a.from) + ' 元 → ' + C.fmt(a.to) + ' 元' + (a.undone ? '（已改回）' : '，以后卖的按新价');
-    } else if (a.t === 'addSku') {
-      icon = 'store'; title = '加规格：' + a.label; sub = C.fmt(a.priceFen) + ' 元' + (a.undone ? '（已撤回）' : '');
-    } else if (a.t === 'addProduct') {
-      icon = 'store'; title = '上新：' + a.label; sub = a.sizes + (a.undone ? '（已撤回）' : '');
-    }
+    var icon = a.icon || 'store', title = a.title || a.label || '', sub = a.sub || '', book = a.icon === 'target' ? '设置' : { recs: '改账', set: '设置', one: '设置' }[a.t] || '货架';
+    if (a.t === 'price') { icon = 'tag'; title = '改价格：' + a.label; sub = C.fmt(a.from) + ' 元 → ' + C.fmt(a.to) + ' 元' + (a.undone ? '' : '，以后卖的按新价'); }
+    // 旧版本留在聊天里的卡片
+    else if (a.t === 'edit') { var r = rec(a.id); if (!r) return ''; title = '改了：' + cardInfo(r).title; sub = '原来 ' + a.was; book = '改账'; }
+    else if (a.t === 'addSku') { title = '加规格：' + a.label; sub = C.fmt(a.priceFen) + ' 元'; }
+    else if (a.t === 'addProduct') { title = '上新：' + a.label; sub = a.sizes; }
     return '<div class="ai-rec act' + (a.undone ? ' gone' : '') + '">' +
-      A.cb(icon, tone, 22) +
-      '<div class="ar-main"><small class="ar-book">' + (a.t === 'edit' ? '改账' : '货架') + '</small><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></div><span></span>' +
+      A.cb(icon, a.t === 'recs' && a.dels && !a.adds ? 's' : 'o', 22) +
+      '<div class="ar-main"><small class="ar-book">' + book + '</small><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div><span></span>' +
       '<div class="ar-acts">' + (a.undone ? '<span class="ar-gone">已撤销</span>' : '<button type="button" data-aiback="' + mi + '|' + ai + '">' + ic('undo', 18) + '撤销</button>') + '</div></div>';
   }
   function undoAct(mi, ai) {
     var c = cfg(), m = c.msgs[mi], a = m && m.acts && m.acts[ai];
     if (!a || a.undone) return;
-    var st = A.settings(), ok = true;
-    if (a.t === 'edit') S.update(a.id, a.back);
-    else if (a.t === 'price') { var f = C.findSku(st, a.skuId); if (f) f.sku.priceFen = a.from; else ok = false; S.save(); }
-    else if (a.t === 'addSku') {
-      var p = st.products.filter(function (x) { return x.id === a.productId; })[0];
-      if (p && p.skus.length > 1) { p.skus = p.skus.filter(function (x) { return x.id !== a.skuId; }); if (st.mainSkuId === a.skuId) st.mainSkuId = p.skus[0].id; } else ok = false;
+    var st = A.settings(), ok = true, f, p;
+    if (a.t === 'recs') {
+      (a.backs || []).forEach(function (x) { putBack(x.id, x.back); });
+      (a.adds || []).forEach(function (id) { S.remove(id); });
+      (a.dels || []).forEach(function (id) { S.restore(id); });
+      if (a.goal) { st.goal = JSON.parse(a.goal); S.save(); }
+    } else if (a.t === 'set') {
+      if (a.old === null) delete st[a.key]; else st[a.key] = JSON.parse(a.old);
+      A.fixMain(); S.save();
+    } else if (a.t === 'one') {
+      p = a.was ? JSON.parse(a.was) : null;
+      var arr = st[a.key] || (st[a.key] = []), n = arr.map(function (x) { return x.id; }).indexOf(a.id);
+      if (!p) { if (n >= 0) { if (a.key === 'customCats') arr[n].hidden = true; else arr.splice(n, 1); } }
+      else if (n >= 0) arr[n] = p; else arr.splice(a.at, 0, p);
       S.save();
-    } else if (a.t === 'addProduct') {
-      st.products = st.products.filter(function (x) { return x.id !== a.productId; }); S.save();
-    }
+    } else if (a.t === 'price') { f = C.findSku(st, a.skuId); if (f) f.sku.priceFen = a.from; else ok = false; S.save(); }
+    else if (a.t === 'shelf') {
+      f = st.products.filter(function (x) { return x.id === a.productId; })[0];
+      p = JSON.parse(a.was);
+      if (!p) st.products = st.products.filter(function (x) { return x !== f; });          // 新加的：拿掉
+      else if (f) st.products[st.products.indexOf(f)] = p;                                  // 改过的：换回原来的
+      else st.products.splice(a.at, 0, p);                                                  // 下架的：放回原来的位置
+      st.mainSkuId = a.main; A.fixMain(); S.save();
+    } else if (a.t === 'edit') S.update(a.id, a.back);
+    else if (a.t === 'addSku') {
+      p = st.products.filter(function (x) { return x.id === a.productId; })[0];
+      if (p && p.skus.length > 1) p.skus = p.skus.filter(function (x) { return x.id !== a.skuId; }); else ok = false;
+      A.fixMain(); S.save();
+    } else if (a.t === 'addProduct') { st.products = st.products.filter(function (x) { return x.id !== a.productId; }); A.fixMain(); S.save(); }
     if (!ok) { A.toast('改不回去了，去「店铺」里改一下'); return; }
     a.undone = true; saveCfg(c); renderBody(); A.refresh(); A.toast('撤销了');
   }
 
   // ---------- 聊天页 ----------
-  var busy = false, setup = false;   // setup：正在换钥匙（旧钥匙先留着，新的试通了才换）
+  var busy = false, waiting = null, setup = false;   // setup：正在换钥匙（旧钥匙先留着，新的试通了才换）
   function chatReady() { return hasKey() && !setup; }
   function isOpen() { return !!$('aiPage'); }
-  function open() {
-    if (isOpen()) return;
-    var box = document.createElement('div');
-    box.className = 'ai-page'; box.id = 'aiPage';
-    box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'AI 记账');
-    document.body.appendChild(box);
-    document.body.classList.add('ai-open');
-    draw();
-    history.pushState && history.pushState({ ai: 1 }, '');
+  /**
+   * o.ask：打开就替她问这一句；o.shot：打开就挑一张收款截图。
+   * 还没连上 DeepSeek 的，先让她填钥匙，连上了接着做。
+   */
+  function open(o) {
+    o = o && (o.ask || o.shot) ? o : null;
+    if (!isOpen()) {
+      A.hideToast();
+      var box = document.createElement('div');
+      box.className = 'ai-page'; box.id = 'aiPage';
+      box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'AI 记账');
+      document.body.appendChild(box);
+      document.body.classList.add('ai-open');
+      draw();
+      history.pushState && history.pushState({ ai: 1 }, '');
+    }
+    if (o && !chatReady()) { waiting = o; A.toast('先连上小管家，连上了接着弄', 4000); return; }
+    if (o) { begin(o); return; }
     var ta = $('aiText'); if (ta) ta.focus();   // 直接弹出键盘，点上面的话筒就能说
   }
+  function begin(o) { if (o.ask) send(o.ask); else pickShot(); }
   function close() {
     var box = $('aiPage'); if (!box) return;
-    box.remove(); document.body.classList.remove('ai-open'); setup = false;
+    box.remove(); document.body.classList.remove('ai-open'); setup = false; waiting = null;
     A.refresh();
   }
   window.addEventListener('popstate', function () { if (isOpen()) close(); });
@@ -374,14 +819,17 @@
       '<div class="ai-body" id="aiBody"></div>' +
       (chatReady() ?
         '<div class="ai-foot">' +
-          '<div class="ai-chips" id="aiChips"><button type="button" data-aimanual="1">' + ic('pen', 16) + '手动记一笔</button>' +
-            EXAMPLES.map(function (t) { return '<button type="button" data-aiex="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') + '</div>' +
-          '<div class="ai-input"><textarea id="aiText" rows="1" maxlength="200" enterkeyhint="send" placeholder="说一句或打字，比如：买肉花了200" aria-label="想记什么"></textarea>' +
+          '<div class="ai-chips" id="aiChips"><button type="button" data-aishot="1">' + ic('receipt', 16) + '发收款截图</button>' +
+            EXAMPLES.map(function (t) { return '<button type="button" data-aiex="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') +
+            '<button type="button" data-aimanual="1">' + ic('pen', 16) + '手动记一笔</button></div>' +
+          '<input type="file" id="aiFile" accept="image/*" hidden>' +
+          '<div class="ai-input"><textarea id="aiText" rows="1" maxlength="500" enterkeyhint="send" placeholder="说一句或打字，比如：买肉花了200" aria-label="想记什么"></textarea>' +
             '<button class="ai-send" id="aiSend" aria-label="发送">' + ic('send', 22) + '</button></div>' +
-          '<div class="ai-note">' + ic('mic', 14) + '点输入法上的话筒，直接说话就行。说的话会发给 DeepSeek。</div>' +
+          '<div class="ai-note">' + ic('mic', 14) + '点输入法上的话筒，直接说话就行。说的话和账本会发给 DeepSeek。</div>' +
         '</div>' : '');
     renderBody();
     var ta = $('aiText');
+    if ($('aiFile')) $('aiFile').onchange = function () { var f = this.files && this.files[0]; this.value = ''; if (f) sendShot(f); };
     if (ta) {
       ta.value = keep;
       ta.oninput = function () { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; };
@@ -394,19 +842,21 @@
     if (!chatReady()) { body.innerHTML = setupHtml(); bindSetup(); return; }
     var c = cfg(), html = '';
     var call = esc((c.callName || '').trim());
-    html += bubbleAi((call ? call + '，' : '') + '我是小管家。想记什么直接说，比如「早市卖了 20 碗中碗」「买肉花了 200」。<br>也能问我「这个月生意怎么样」「中碗涨到 14 块」「刚才多点了一碗，删掉」，不会用的地方也可以问我。<br>我做的每一件事都有卡片，弄错了点卡片上的按钮就能撤回。', -1);
+    html += bubbleAi((call ? call + '，' : '') + '我是小管家，整本账我都看得到，也都能改。<br>记账：「今天一共收了 380」「买猪肉 120」；收款记录的截图也能直接发给我。<br>改账：「昨天那笔茶叶删掉」「23 号的营业额改成 241」「昨晚是 11 点收的摊」。<br>查账、算账：「帮我查查有没有记错的」「这个月买材料花了多少」「成本大概占几成」。<br>我做的每一件事都有卡片，弄错了点「撤销」。', -1);
     c.msgs.forEach(function (m, i) {
-      if (m.role === 'user') { html += '<div class="ai-msg me"><div class="ai-bub">' + esc(m.text) + '</div></div>'; return; }
+      if (m.role === 'user') { html += '<div class="ai-msg me"><div class="ai-bub">' + (m.pic ? '<span class="ai-pic">' + ic('receipt', 18) + '收款截图</span>' : '') + esc(m.text) + '</div></div>'; return; }
       var inner = '';
       if (m.text) inner += '<div class="ai-bub' + (m.err ? ' err' : '') + '">' + esc(m.text) +
-        (m.retry ? '<button type="button" class="ai-retry" data-airetry="' + i + '">再试一次</button>' : '') + '</div>';
+        (m.retry && !busy ? '<button type="button" class="ai-retry" data-airetry="' + i + '">再试一次</button>' : '') + '</div>';
       var cards = (m.ids || []).map(function (id) { return cardHtml(id, i); }).concat((m.acts || []).map(function (a, ai) { return actHtml(a, i, ai); })).join('');
       if (cards) inner += '<div class="ai-recs">' + cards + '</div>';
+      if (m.pend) inner += '<div class="ai-plan"><b>' + (m.pend.done === 'no' ? '没动' : m.pend.done ? '照这样做了' : '要动的有点多，先看一眼') + '</b><ul>' + m.pend.lines.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
+        (m.pend.done ? '' : '<div class="inline2"><button type="button" class="btn btn-ghost" data-aino="' + i + '">先别动</button><button type="button" class="btn btn-red" data-aigo="' + i + '">就这么办</button></div>') + '</div>';
       if (m.skipped && m.skipped.length) inner += '<div class="ai-bub warn">没记的：' + m.skipped.map(esc).join('；') + '</div>';
       if (m.ask) inner += '<div class="ai-bub ask">' + esc(m.ask) + '</div>';
       html += '<div class="ai-msg">' + avatar() + '<div class="ai-col">' + inner + '</div></div>';
     });
-    if (busy) html += '<div class="ai-msg">' + avatar() + '<div class="ai-col"><div class="ai-bub typing"><i></i><i></i><i></i><span>正在记…</span></div></div></div>';
+    if (busy) html += '<div class="ai-msg">' + avatar() + '<div class="ai-col"><div class="ai-bub typing"><i></i><i></i><i></i><span>在看账本…</span></div></div></div>';
     body.innerHTML = html;
     body.scrollTop = body.scrollHeight;
   }
@@ -424,7 +874,7 @@
       '<div class="field"><label for="aiKey">DeepSeek 的钥匙（API key）</label><input id="aiKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-…"></div>' +
       (hasKey() ? '<p class="ai-priv">现在用的是 ' + esc(maskKey(cfg().key)) + '，新的试通了才会换掉。</p>' : '') +
       '<button class="btn btn-red big wide" id="aiKeyOk">保存并试一下</button>' +
-      '<p class="ai-priv">钥匙只存在这部手机里，导出备份时不会带上。你说的话和账上的几个数（今天卖了多少等）会发给 DeepSeek 来帮你理解；DeepSeek 按用量收费。</p></div>';
+      '<p class="ai-priv">钥匙只存在这部手机里，导出备份时不会带上。你说的话、发的截图和账本里的记录（卖了多少、买了什么、出摊时间、家里的账）会发给 DeepSeek，它看了才能帮你查账、改账；DeepSeek 按用量收费。</p></div>';
   }
   function bindSetup() {
     var b = $('aiKeyOk'); if (!b) return;
@@ -436,6 +886,7 @@
         var c = cfg(); c.key = k; saveCfg(c); setup = false;
         A.toast('连上了，可以说话记账了');
         draw();
+        if (waiting) { var w = waiting; waiting = null; if (w.ask) begin(w); else A.toast('连上了，点「发收款截图」选图'); }
       }, function (e) {
         b.disabled = false; b.textContent = '保存并试一下';
         A.toast(errText(e), 6000);
@@ -443,39 +894,81 @@
     };
   }
   function testKey(k) {
-    var c = cfg();
-    return fetch((c.base || DEF.base).replace(/\/+$/, '') + '/chat/completions', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + k },
-      body: JSON.stringify({ model: c.model || DEF.model, messages: [{ role: 'user', content: '回一个字：好' }], max_tokens: 5, stream: false })
-    }).then(function (res) {
-      if (!res.ok) throw { status: res.status };
-      return true;
-    }, function () { throw { net: true }; });
+    return call(k, { messages: [{ role: 'user', content: '回一个字：好' }], max_tokens: 5 }, 30000).then(function () { return true; });
   }
 
   // ---------- 说一句 ----------
-  function send(textArg) {
+  // again：上次没成功，再试一次（那句话已经在聊天里了）
+  function send(textArg, again) {
     var ta = $('aiText');
     var text = (textArg !== undefined ? textArg : (ta ? ta.value : '')).trim();
     if (!text || busy) return;
     var c = cfg();
+    // 点过「再试一次」的，那句话已经在最后了，不用再算进「前面说过」
     var history = c.msgs.filter(function (m) { return !m.err; });
-    if (textArg === undefined) { c.msgs.push({ role: 'user', text: text }); saveCfg(c); }
+    if (again) { var last = history[history.length - 1]; if (last && last.role === 'user' && last.text === text) history.pop(); }
+    else { c.msgs.push({ role: 'user', text: text }); saveCfg(c); }
     if (ta && textArg === undefined) { ta.value = ''; ta.style.height = 'auto'; }
+    run(text, history, null);
+  }
+  function run(text, history, pic) {
     busy = true; renderBody();
-    ask(text, history).then(function (out) {
+    ask(text, history, pic).then(function (out) {
       busy = false;
-      var r = out.result, done = apply(r.items), ids = done.ids;
-      var m = { role: 'ai', text: r.reply || (ids.length || done.acts.length ? '好了。' : ''), ids: ids, acts: done.acts, skipped: r.skipped, ask: r.ask };
-      if (!m.text && !ids.length && !done.acts.length && !r.ask && !r.skipped.length) m.text = '没听明白，再说一遍？比如「买肉花了 200」。';
+      var r = out.result, big = countTouch(r.items) > ASK_OVER, done = big ? { ids: [], acts: [], skipped: [] } : apply(r.items);
+      var m = { role: 'ai', text: r.reply || (done.ids.length || done.acts.length ? '好了。' : ''), ids: done.ids, acts: done.acts, skipped: r.skipped.concat(done.skipped), ask: r.ask };
+      if (big) m.pend = { items: packItems(r.items), lines: planText(r.items) };
+      if (!m.text && !m.ids.length && !m.acts.length && !m.pend && !r.ask && !m.skipped.length) m.text = '没听明白，再说一遍？比如「买肉花了 200」。';
       var c2 = cfg(); c2.msgs.push(m); saveCfg(c2);
-      if ((ids.length || done.acts.length) && navigator.vibrate) navigator.vibrate(25);
+      if ((m.ids.length || m.acts.length) && navigator.vibrate) navigator.vibrate(25);
       renderBody(); A.refresh();
-    }, function (e) {
+    }).then(null, function (e) {
       busy = false;
-      var c2 = cfg(); c2.msgs.push({ role: 'ai', text: errText(e), err: true, retry: text }); saveCfg(c2);
+      if (pic && e) e.pic = true;
+      if (e instanceof Error) { S.logError({ ts: Date.now(), msg: '小管家：' + e.message, where: String(e.stack || '').slice(0, 200), page: 'ai' }); e = {}; }
+      var c2 = cfg(); c2.msgs.push({ role: 'ai', text: errText(e), err: true, retry: pic ? '' : text }); saveCfg(c2);
       renderBody();
     });
+  }
+  // 等她点「就这么办」的那批，先存着（undefined 存不进 JSON，用 $del 记着）
+  function packItems(items) {
+    return JSON.stringify(items, function (k, v) { return v === undefined ? '$del' : v; });
+  }
+  function unpackItems(text) {
+    var items = JSON.parse(text);
+    items.forEach(function (it) { (it.list || []).forEach(function (x) { Object.keys(x.patch).forEach(function (k) { if (x.patch[k] === '$del') x.patch[k] = undefined; }); }); });
+    return items;
+  }
+  function decide(i, yes) {
+    var c = cfg(), m = c.msgs[i];
+    if (!m || !m.pend || m.pend.done) return;
+    m.pend.done = yes ? 'yes' : 'no';
+    if (yes) {
+      var d = apply(unpackItems(m.pend.items));
+      m.ids = m.ids.concat(d.ids); m.acts = m.acts.concat(d.acts); m.skipped = m.skipped.concat(d.skipped);
+    }
+    m.pend.items = '';
+    saveCfg(c); renderBody(); A.refresh();
+  }
+
+  // ---------- 发收款截图：在手机上缩小了再发，图不存进账本 ----------
+  function pickShot() { var f = $('aiFile'); if (f && !busy) f.click(); }
+  function sendShot(file) {
+    if (busy) return;
+    var url = URL.createObjectURL(file), img = new Image(), ta = $('aiText'), text = ta ? ta.value.trim() : '';
+    img.onerror = function () { URL.revokeObjectURL(url); A.toast('这张图打不开，换一张试试'); };
+    img.onload = function () {
+      // 很长的截图也别缩得字都糊了：宽最多 1080，高最多 4000
+      var k = Math.min(1, 1080 / img.naturalWidth, 4000 / img.naturalHeight), cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));
+      var g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      var c = cfg(), history = c.msgs.filter(function (m) { return !m.err; });
+      c.msgs.push({ role: 'user', text: text, pic: 1 }); saveCfg(c);
+      if (ta) ta.value = '';
+      run(text, history, cv.toDataURL('image/jpeg', 0.85));
+    };
+    img.src = url;
   }
 
   // 卖货卡片的「改」：改份数、时段（买的东西、营业额、家里的账用「+」那个改一笔）
@@ -511,9 +1004,12 @@
     if (e.target.closest('#aiSend')) { send(); return; }
     if ((b = e.target.closest('[data-aiex]'))) { var ta = $('aiText'); ta.value = b.dataset.aiex; ta.focus(); return; }
     if (e.target.closest('[data-aimanual]')) { window.Life.open(); return; }
+    if (e.target.closest('[data-aishot]')) { pickShot(); return; }
+    if ((b = e.target.closest('[data-aigo]'))) { decide(Number(b.dataset.aigo), true); return; }
+    if ((b = e.target.closest('[data-aino]'))) { decide(Number(b.dataset.aino), false); return; }
     if ((b = e.target.closest('[data-airetry]'))) {
       var c = cfg(), i = Number(b.dataset.airetry), m = c.msgs[i];
-      if (m && m.retry) { var t = m.retry; c.msgs.splice(i, 1); saveCfg(c); send(t); }
+      if (m && m.retry) { var t = m.retry; c.msgs.splice(i, 1); saveCfg(c); send(t, true); }
       return;
     }
     if ((b = e.target.closest('[data-aidel]'))) {
@@ -527,7 +1023,7 @@
     if ((b = e.target.closest('[data-aiundo]'))) { S.restore(b.dataset.aiundo); renderBody(); A.refresh(); A.toast('找回来了'); return; }
     if ((b = e.target.closest('[data-aiedit]'))) {
       var r2 = rec(b.dataset.aiedit); if (!r2 || r2.deleted) return;
-      if (r2.type === 'sale') editSale(r2); else window.Life.edit(r2);
+      if (r2.type === 'sale') editSale(r2); else if (r2.type === 'extra' && r2.total) A.openTotal(r2.date); else window.Life.edit(r2);
     }
   });
 
@@ -540,14 +1036,14 @@
       '<span class="ae-mic">' + ic('mic', 20, 2.2) + '</span>';
   }
   var ent = $('aiEntry');
-  if (ent) ent.addEventListener('click', open);
+  if (ent) ent.addEventListener('click', function () { open(); });
 
   // ---------- 「店铺」里的设置卡片 ----------
   function renderShopCard() {
     var el = $('aiCard'); if (!el) return;
     var c = cfg();
     el.innerHTML = '<div class="card-title">' + ic('spark', 20) + 'AI 记账' +
-      A.tip('小管家用 DeepSeek 听懂你说的话：能记账、删账改账、改价格上新，也能看账本和看板帮你分析。它的性格（贴心的孩子）写在账本里，每部手机都一样；下面的称呼和交代的话只在这部手机。钥匙只存在这部手机里，导出备份不会带上；换手机要重新填。DeepSeek 按用量收费。') + '</div>' +
+      A.tip('小管家用 DeepSeek 听懂你说的话：整本账它都看得到、也都能改：记账、改账、删账、查错、算账、改出摊时间、改价格上新、改目标、估成本；做错了点卡片上的「撤销」。清空账本、导入备份不给它做。它的性格（贴心的孩子）写在账本里，每部手机都一样；下面的称呼和交代的话只在这部手机。钥匙只存在这部手机里，导出备份不会带上；换手机要重新填。DeepSeek 按用量收费。') + '</div>' +
       '<div class="bk-row"><span>DeepSeek 钥匙</span><b>' + (c.key ? esc(maskKey(c.key)) : '还没填') + '</b></div>' +
       '<div class="row2"><button class="btn btn-ghost" data-ai="key">' + (c.key ? '换钥匙' : '去填钥匙') + '</button>' +
         '<button class="btn btn-ghost" data-ai="clear"' + (c.msgs.length ? '' : ' disabled') + '>清空聊天</button></div>' +
@@ -555,7 +1051,7 @@
       '<div class="field" style="margin-top:12px"><label for="aiCall">小管家怎么称呼您</label><input id="aiCall" maxlength="8" autocomplete="off" placeholder="比如：妈、爸、奶奶（可不填）" value="' + esc(c.callName || '') + '"></div>' +
       '<div class="field"><label for="aiExtra">想多交代小管家的话</label><textarea id="aiExtra" rows="3" maxlength="200" placeholder="比如：我妈眼睛不好，回答说短一点；周三一般不出摊">' + esc(c.extra || '') + '</textarea></div>' +
       '<details class="ai-adv"><summary>高级（一般不用动）</summary>' +
-        '<div class="field"><label for="aiModel">模型</label><input id="aiModel" autocomplete="off" spellcheck="false" value="' + esc(c.model || DEF.model) + '"></div>' +
+        '<div class="field"><label for="aiModel">模型</label><input id="aiModel" autocomplete="off" spellcheck="false" placeholder="自动（一般空着）" value="' + esc(c.model && c.model !== 'deepseek-chat' ? c.model : '') + '"></div>' +
         '<div class="field"><label for="aiBase">接口地址</label><input id="aiBase" autocomplete="off" spellcheck="false" inputmode="url" value="' + esc(c.base || DEF.base) + '"></div>' +
       '</details>';
     el.querySelectorAll('[data-ai]').forEach(function (b) {
@@ -571,7 +1067,7 @@
         var c3 = cfg(), v = this.value.trim();
         if (idn === 'aiCall') c3.callName = v.slice(0, 8);
         else if (idn === 'aiExtra') c3.extra = v.slice(0, 200);
-        else if (idn === 'aiModel') c3.model = v || DEF.model;
+        else if (idn === 'aiModel') { c3.model = v; delete c3.okModel; }
         else {
           if (v && !/^https:\/\/[^\s]+$/.test(v)) { A.toast('接口地址要以 https:// 开头'); this.value = c3.base || DEF.base; return; }
           c3.base = v || DEF.base;

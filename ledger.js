@@ -1,5 +1,5 @@
 /*
- * ledger.js —— 账本页：总账、日历（每天赚了多少）/柱状图、早晚市对比、回本进度
+ * ledger.js —— 账本页：总账（营收为主）、日历（每天收了多少）/柱状图、每天明细、回本进度
  * 点日历上的某一天 → 弹出当天的经营明细。
  * 算数交给 calc.js（summarizeRange / payback / monthCells），这里只管显示。
  */
@@ -10,7 +10,7 @@
 
   var RANGES = [['week', '本周'], ['month', '本月'], ['lastMonth', '上月'], ['year', '全年'], ['all', '全部']];
   var WEEK = '日一二三四五六';
-  var COLOR_UP = '#c8302a', COLOR_DOWN = '#2f8f4e';   // 红赚绿亏（国内习惯）；正负也靠柱子朝上/朝下、数字的 +/- 区分
+  var COLOR_BAR = '#c8302a';
   var state = { range: 'week', view: 'cal', month: null, book: 'biz', year: null, ysel: null, dn: 7 };
 
   function dateLabel(date) {
@@ -18,13 +18,10 @@
     var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
     return Number(p[1]) + '月' + Number(p[2]) + '日 周' + WEEK.charAt(d.getDay());
   }
-  function signCls(fen) { return fen >= 0 ? 'up' : 'down'; }
-  function signed(fen) { return (fen > 0 ? '+' : '') + yuan(fen); }
-  // 日历格子里的小数字：+881 / -668 / 1.2万
+  // 日历格子里的小数字：881 / 1.2万
   function short(fen) {
-    var v = fen / 100, a = Math.abs(v);
-    var t = a >= 10000 ? (a / 10000).toFixed(1).replace(/\.0$/, '') + '万' : String(Math.round(a));
-    return (v > 0 ? '+' : v < 0 ? '-' : '') + t;
+    var v = Math.round(fen / 100);
+    return v >= 10000 ? (v / 10000).toFixed(1).replace(/\.0$/, '') + '万' : String(v);
   }
   function operated(d) { return d.operated || d.purchaseFen > 0; }
   var St = window.Stall;
@@ -32,12 +29,12 @@
 
   // =====================================================
   function render() {
-    var st = A.settings(), ci = A.costInfo(), td = A.today();
+    var st = A.settings(), td = A.today();
     var recs = S.get().records;
     if (!state.month) state.month = td.slice(0, 7);
     if (!state.year) state.year = td.slice(0, 4);
     var rg = C.rangeOf(state.range === 'year' ? state.year : state.range, td);
-    var R = C.summarizeRange(recs, st, rg.from, rg.to, ci.bySku, Date.now());
+    var R = C.summarizeRange(recs, st, rg.from, rg.to, Date.now());
     var any = recs.some(function (r) { return !r.deleted && (r.type === 'sale' || r.type === 'extra' || r.type === 'stock' || r.type === 'purchase' || r.type === 'trip' || r.type === 'rest'); });
     // 顶栏标题右边：经营账本 / 生活账本
     var bookSeg = '<div class="mini-seg book-seg" role="tablist" aria-label="看哪个账本">' +
@@ -54,7 +51,7 @@
     if (!any) {
       $('page-ledger').innerHTML = A.pageHead('账本', bookSeg, '<div class="head-sub head-empty">还没有记账</div>') +
         '<div class="pbody">' + nag + '<div class="card empty">' + A.mascot(88) + '<p>还没有记账。<br>去「今日」卖一碗点一下，这里就有了。</p></div>' +
-        paybackCard(st, ci, td) + '</div>';
+        paybackCard(st, td) + '</div>';
       return;
     }
 
@@ -69,58 +66,54 @@
     var rd = C.restDays(recs, rg.from, rg.to);
     head += summaryHead(R, rg);
     var html = nag + summaryCard(R, rd);
-    html += state.range === 'year' ? yearCard(st, ci, td) : '<div class="card" id="calCard"></div>';
+    html += state.range === 'year' ? yearCard(td) : '<div class="card" id="calCard"></div>';
     // 早午晚市对比搬到了「看板」页
-    html += paybackCard(st, ci, td);
+    html += paybackCard(st, td);
     if (state.range !== 'year') html += detailList(st);
 
     $('page-ledger').innerHTML = A.pageHead('账本', bookSeg, head) + '<div class="pbody">' + html + '</div>';
-    if (state.range !== 'year') renderCalCard(st, ci, td);
+    if (state.range !== 'year') renderCalCard(st, td);
   }
 
-  // ---------- 总账：红顶里是净赚（大字）+ 收入 / 日常支出 / 一次性；下面一张卡是经营利润、出摊、日均、时薪 ----------
+  // ---------- 总账：红顶里是营收（大字）+ 买材料 / 工具大件 / 预估利润；下面一张卡是出摊、每天收、每天卖、每小时收 ----------
   function summaryHead(R, rg) {
     var t = R.totals;
     var rname = state.range === 'year' ? state.year + '年' : RANGES.filter(function (r) { return r[0] === state.range; })[0][1];
     var span = state.range === 'all' ? '从开张到今天' : dateLabel(rg.from).replace(/ 周./, '') + ' — ' + dateLabel(rg.to).replace(/ 周./, '');
-    var loss = t.netProfitFen < 0;
-    var rule = '净赚 = 营业收入 − 日常支出 − 一次性支出。经营利润 = 营业收入 − 日常支出，不算摊车、广告这类一次性支出。';
-    if (t.fixedFen) rule += '日常支出里有旧版的固定开销 ' + yuan(t.fixedFen) + '。';
-    return A.heroBlock({ label: rname + (loss ? '净亏' : '净赚') + tip(rule), fen: t.netProfitFen, sub: span }) +
+    return A.heroBlock({ label: rname + '营收', fen: t.revenueFen, sub: span }) +
       A.statsBlock([
-        ['营业收入', A.moneyB(t.revenueFen)],
-        ['日常支出', A.moneyB(t.purchaseFen + t.fixedFen)],
-        ['一次性', A.moneyB(t.oneTimeFen)]
+        ['买材料', A.moneyB(t.purchaseFen + t.fixedFen)],
+        ['工具大件' + tip('锅、桌椅、车这些买一次能用很久的。单独列着，算进下面的「回本进度」。'), A.moneyB(t.oneTimeFen)],
+        ['预估利润' + tip(A.costRule()), A.profitHtml(t.revenueFen)]
       ]);
   }
   function summaryCard(R, rd) {
     var t = R.totals;
     return '<div class="card strip-card"><div class="strip">' +
-      kv('经营利润', '<b class="' + signCls(t.realProfitFen) + '">' + yuan(t.realProfitFen) + '</b>') +
       kv('出摊', '<b>' + t.operatingDays + '<i class="u">天</i></b>', rd.count ? tip('另有 ' + rd.count + ' 天没出摊：' + Object.keys(rd.byReason).map(function (k) {
         return St.restText({ reason: k }) + ' ' + rd.byReason[k] + ' 天';
       }).join('，') + '。') : '') +
-      kv('日均', '<b>' + t.avgBowls + '<i class="u">' + esc(A.mainUnit()) + '</i></b>') +
-      kv('时薪', '<b>' + (t.hourlyFen === null || t.hours < 0.5 ? '—' : yuan(t.hourlyFen)) + '</b>',
-        tip(t.hourlyFen === null || t.hours < 0.5 ? '在「今日」点「开始出摊」「收摊」，就自动算出摊时长和时薪。' : '按有出摊时长的 ' + t.hours + ' 小时算：经营利润 ÷ 小时数。出摊时长按每一趟的出摊、收摊时间算；以前手动填的小时数也算进去。')) +
+      kv('每天收', '<b>' + (t.operatingDays ? yuan(Math.round(t.avgRevenueFen / 100) * 100) : '—') + '</b>') +
+      kv('每天卖', '<b>' + t.avgBowls + '<i class="u">' + esc(A.mainUnit()) + '</i></b>') +
+      kv('每小时收', '<b>' + (t.hourlyFen === null || t.hours < 0.5 ? '—' : yuan(Math.round(t.hourlyFen / 100) * 100)) + '</b>',
+        tip(t.hourlyFen === null || t.hours < 0.5 ? '在「今日」点「开始出摊」「收摊」，就自动算出摊时长和每小时收多少。' : '按有出摊时长的 ' + t.hours + ' 小时算：营收 ÷ 小时数。出摊时长按每一趟的出摊、收摊时间算；以前手动填的小时数也算进去。')) +
       '</div></div>';
   }
   function kv(k, v, extra) {
     return '<div><span>' + k + (extra || '') + '</span>' + v + '</div>';
   }
 
-  // ---------- 全年：12 个月的经营利润 ----------
-  function yearCard(st, ci, td) {
-    var y = state.year, recs = S.get().records, vals = [];
+  // ---------- 全年：12 个月的营收 ----------
+  function yearCard(td) {
+    var y = state.year, st = A.settings(), recs = S.get().records, vals = [];
     for (var m = 1; m <= 12; m++) {
       var ym = y + '-' + (m < 10 ? '0' : '') + m, cells = C.monthCells(ym);
-      vals.push(C.summarizeRange(recs, st, cells.from, cells.to, ci.bySku).totals.realProfitFen);
+      vals.push(C.summarizeRange(recs, st, cells.from, cells.to).totals.revenueFen);
     }
     var sel = state.ysel == null ? (y === td.slice(0, 4) ? Number(td.slice(5, 7)) - 1 : 11) : state.ysel;
-    return '<div class="card"><div class="card-title">每月经营利润' +
-      tip('每个月“营业额 − 买东西花的钱”加起来，不含一次性支出。红色是赚，绿色是亏。点柱子看那个月是多少。') + '</div>' +
-      window.Life.monthBars(vals, { sel: sel, kind: 'profit', attr: 'data-bbm' }) +
-      '<div class="bm-cap"><span>' + (sel + 1) + '月 <b class="' + signCls(vals[sel]) + '">' + signed(vals[sel]) + '</b></span>' +
+    return '<div class="card"><div class="card-title">每月营收</div>' +
+      window.Life.monthBars(vals, { sel: sel, kind: 'in', attr: 'data-bbm' }) +
+      '<div class="bm-cap"><span>' + (sel + 1) + '月 <b class="up">' + yuan(vals[sel]) + '</b></span>' +
       '<button class="link-btn" data-bgo="' + y + '-' + (sel < 9 ? '0' : '') + (sel + 1) + '">看这个月的日历 ›</button></div></div>';
   }
 
@@ -131,24 +124,16 @@
     return first ? first.slice(0, 7) : A.today().slice(0, 7);
   }
 
-  function renderCalCard(st, ci, td) {
+  function renderCalCard(st, td) {
     var ym = state.month, cells = C.monthCells(ym);
-    var R = C.summarizeRange(S.get().records, st, cells.from, cells.to, ci.bySku, Date.now());
+    var R = C.summarizeRange(S.get().records, st, cells.from, cells.to, Date.now());
     var rest = C.restDays(S.get().records, cells.from, cells.to).byDate;
     var byDate = {};
     R.days.forEach(function (d) { byDate[d.date] = d; });
-    var total = 0, maxUp = 0, maxDown = 0;
-    R.days.forEach(function (d) {
-      total += d.realProfitFen;
-      if (d.realProfitFen > maxUp) maxUp = d.realProfitFen;
-      if (-d.realProfitFen > maxDown) maxDown = -d.realProfitFen;
-    });
-    // 深浅分 4 档（亏的 2 档）：和这个月赚得最多的那天比
-    function level(v) {
-      if (v > 0) return ' l' + Math.max(1, Math.min(4, Math.ceil(v / maxUp * 4)));
-      if (v < 0) return -v > maxDown / 2 ? ' l2' : ' l1';
-      return '';
-    }
+    var total = 0, buy = 0, max = 0;
+    R.days.forEach(function (d) { total += d.revenueFen; buy += d.purchaseFen + d.fixedFen; if (d.revenueFen > max) max = d.revenueFen; });
+    // 深浅分 4 档：和这个月收得最多的那天比
+    function level(v) { return v > 0 ? 'up l' + Math.max(1, Math.min(4, Math.ceil(v / max * 4))) : 'flat'; }
     var canPrev = ym > firstMonth(), canNext = ym < td.slice(0, 7);
     var mnum = Number(ym.slice(5));
 
@@ -165,11 +150,11 @@
       cells.dates.forEach(function (date) {
         var d = byDate[date], n = Number(date.slice(8));
         var isToday = date === td, future = date > td;
-        // 出过摊的写赚了多少；标了没出摊的写“休”（那天只买了东西、没卖，也算没出摊）
+        // 出过摊的写收了多少；标了没出摊的写“休”；没出摊、只买了东西的写“买”
         if (d && (d.operated || (operated(d) && !rest[date]))) {
-          var cls = (d.realProfitFen > 0 ? 'up' : d.realProfitFen < 0 ? 'down' : 'flat') + level(d.realProfitFen);
-          html += '<button class="cal-d ' + cls + (isToday ? ' today' : '') + '" data-day="' + date + '">' +
-            '<span class="n">' + (isToday ? '今' : n) + '</span><span class="v">' + short(d.realProfitFen) + '</span></button>';
+          var v = d.revenueFen > 0 ? short(d.revenueFen) : d.operated ? '0' : '买';
+          html += '<button class="cal-d ' + level(d.revenueFen) + (isToday ? ' today' : '') + '" data-day="' + date + '" aria-label="' + n + '日' + (d.operated ? '收了 ' + yuan(d.revenueFen) : '买了东西') + '">' +
+            '<span class="n">' + (isToday ? '今' : n) + '</span><span class="v">' + v + '</span></button>';
         } else if (rest[date]) {
           // 没出摊：写“休”和原因的小图标（下雨是雨伞）
           var rr = rest[date];
@@ -182,21 +167,21 @@
           html += '<div class="cal-d future"><span class="n">' + n + '</span></div>';
         }
       });
-      html += '</div><div class="cal-key" aria-hidden="true"><span>赚得少</span><i class="up l1"></i><i class="up l2"></i><i class="up l3"></i><i class="up l4"></i><span>多</span>' +
-        '<i class="down l2"></i><span>亏</span><i class="rest"></i><span>没出摊</span></div>';
+      html += '</div><div class="cal-key" aria-hidden="true"><span>收得少</span><i class="up l1"></i><i class="up l2"></i><i class="up l3"></i><i class="up l4"></i><span>多</span>' +
+        '<i class="rest"></i><span>没出摊</span></div>';
     } else {
       html += '<div class="chart" id="chart"></div>';
     }
 
-    html += '<div class="cal-sum"><span>' + mnum + '月累计经营利润' +
-      tip('这个月每天“营业额 − 当天买东西花的钱”加起来，不含摊车、广告这类一次性支出。红色是赚（颜色越深赚得越多，和这个月赚得最多的那天比），绿色是亏，点日历上的某一天看明细。写“休”的是没出摊的日子；空白的日子什么都没记，点一下可以补记“那天没出摊”。') +
-      '</span><b class="' + signCls(total) + '">' + signed(total) + '</b></div>';
+    html += '<div class="cal-sum"><span>' + mnum + '月一共收了' +
+      tip('格子里是那天的营收，颜色越深收得越多（和这个月收得最多的那天比）。点某一天看明细，也能补登那天一共收了多少。写“休”的是没出摊的日子，写“买”的是没出摊、只买了东西；空白的日子什么都没记，点一下可以补记。') +
+      '<small>买材料 ' + yuan(buy) + '</small></span><b class="up">' + yuan(total) + '</b></div>';
 
     $('calCard').innerHTML = html;
     if (state.view === 'bar') drawChart(R.days.filter(operated));
   }
 
-  // ---------- 柱状图（这个月每天的经营利润，柱子朝上=赚，朝下=亏） ----------
+  // ---------- 柱状图（这个月每天的营收） ----------
   function niceStep(span) {
     var raw = span / 4, p = Math.pow(10, Math.floor(Math.log10(raw)));
     var n = raw / p;
@@ -210,7 +195,7 @@
 
     var W = 340, H = 190, L = 44, Rr = 8, T = 22, B = 24;
     var pw = W - L - Rr, ph = H - T - B;
-    var vals = days.map(function (d) { return d.realProfitFen / 100; });   // 元
+    var vals = days.map(function (d) { return d.revenueFen / 100; });   // 元
     var max = Math.max(0, Math.max.apply(null, vals)), min = Math.min(0, Math.min.apply(null, vals));
     if (max === min) max = 100;
     var step = niceStep(max - min);
@@ -218,7 +203,7 @@
     function y(v) { return T + (top - v) / (top - bot) * ph; }
     var y0 = y(0);
 
-    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="每天经营利润柱状图">';
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="每天营收柱状图">';
     for (var g = bot; g <= top + 1e-9; g += step) {
       var gy = y(g).toFixed(1);
       svg += '<line x1="' + L + '" x2="' + (W - Rr) + '" y1="' + gy + '" y2="' + gy + '" stroke="' + (g === 0 ? '#b9a58a' : '#ece2d6') + '" stroke-width="1"/>' +
@@ -230,13 +215,9 @@
     days.forEach(function (d, i) {
       var v = vals[i], cx = L + slot * i + slot / 2, x = cx - bw / 2;
       var yv = y(v), h = Math.abs(yv - y0), rr = Math.min(r, h);
-      var path;
-      if (h < 0.5) path = '';
-      else if (v >= 0) path = 'M' + x + ',' + y0 + 'V' + (yv + rr) + 'Q' + x + ',' + yv + ' ' + (x + rr) + ',' + yv +
+      var path = h < 0.5 ? '' : 'M' + x + ',' + y0 + 'V' + (yv + rr) + 'Q' + x + ',' + yv + ' ' + (x + rr) + ',' + yv +
         'H' + (x + bw - rr) + 'Q' + (x + bw) + ',' + yv + ' ' + (x + bw) + ',' + (yv + rr) + 'V' + y0 + 'Z';
-      else path = 'M' + x + ',' + y0 + 'V' + (yv - rr) + 'Q' + x + ',' + yv + ' ' + (x + rr) + ',' + yv +
-        'H' + (x + bw - rr) + 'Q' + (x + bw) + ',' + yv + ' ' + (x + bw) + ',' + (yv - rr) + 'V' + y0 + 'Z';
-      if (path) svg += '<path class="bar-m" data-i="' + i + '" d="' + path + '" fill="' + (v >= 0 ? COLOR_UP : COLOR_DOWN) + '"/>';
+      if (path) svg += '<path class="bar-m" data-i="' + i + '" d="' + path + '" fill="' + COLOR_BAR + '"/>';
       // 只给最高的那天标数字，其他的点柱子看
       if (i === maxI && v > 0) svg += '<text x="' + cx + '" y="' + (yv - 6) + '" text-anchor="middle" class="lbl-v">' + Math.round(v) + '</text>';
       if (i % every === 0 || i === days.length - 1) {
@@ -253,8 +234,8 @@
       var d = days[i];
       tipEl.textContent = '';
       var l1 = document.createElement('b'); l1.textContent = dateLabel(d.date);
-      var l2 = document.createElement('div'); l2.textContent = '经营利润 ' + yuan(d.realProfitFen);
-      var l3 = document.createElement('div'); l3.textContent = '营业额 ' + yuan(d.revenueFen) + ' · ' + d.mainBowls + ' ' + A.mainUnit();
+      var l2 = document.createElement('div'); l2.textContent = '营收 ' + yuan(d.revenueFen);
+      var l3 = document.createElement('div'); l3.textContent = d.mainBowls + ' ' + A.mainUnit() + (d.purchaseFen ? ' · 买材料 ' + yuan(d.purchaseFen) : '');
       tipEl.appendChild(l1); tipEl.appendChild(l2); tipEl.appendChild(l3);
       tipEl.hidden = false;
       var br = box.getBoundingClientRect(), er = el.getBoundingClientRect();
@@ -271,49 +252,49 @@
 
   // ---------- 某一天的经营明细（弹出面板） ----------
   function openDay(date) {
-    var st = A.settings(), ci = A.costInfo();
-    var R = C.summarizeRange(S.get().records, st, date, date, ci.bySku);
+    var st = A.settings();
+    var R = C.summarizeRange(S.get().records, st, date, date, Date.now());
     var d = R.days[0];
     if (!d) return;
+    var T = d.total, tap = A.tapped(date);
     var html = '<h3>' + dateLabel(date) + '</h3>' +
-      '<div class="day-hero"><span>当天经营利润' +
-      tip('营业额 ' + yuan(d.revenueFen) + ' − 买东西 ' + yuan(d.purchaseFen) + (d.fixedFen ? ' − 旧版固定开销 ' + yuan(d.fixedFen) : '') + ' = ' + yuan(d.realProfitFen) +
-        (d.oneTimeFen ? '。另有一次性支出 ' + yuan(d.oneTimeFen) + '，算在总账里，不算进当天。' : '。')) +
-      '</span><b class="' + signCls(d.realProfitFen) + '">' + signed(d.realProfitFen) + '</b></div>' +
-      '<div class="kv">' + kv('营业额', yuan(d.revenueFen)) + kv('买东西', yuan(d.purchaseFen)) + '</div>';
+      '<div class="day-hero"><span>营收</span><b class="up">' + yuan(d.revenueFen) + '</b></div>' +
+      '<div class="day-tot"><span>' + (T ? '登记过一共收了 ' + yuan(T.amountFen) + (tap.fen ? '，点的 ' + yuan(tap.fen) + ' 包在里面' : '') : '一笔一笔记的加起来') + '</span>' +
+      '<button type="button" class="btn btn-soft" id="dayTotal">' + (T ? '改总数' : '登记总收款') + '</button></div>' +
+      '<div class="kv">' + kv('买材料', yuan(d.purchaseFen + d.fixedFen)) + (d.oneTimeFen ? kv('工具大件', yuan(d.oneTimeFen)) : '') +
+      kv('预估利润', A.profitHtml(d.revenueFen), tip(A.costRule())) + '</div>';
 
     var sold = Object.keys(d.byProduct).map(function (id) {
       return '<div class="dd-buy"><span>' + esc(d.byProduct[id].name) + '</span><b>' + d.byProduct[id].qty + ' ' + esc(A.unitOfProduct(id)) + '</b></div>';
     });
     if (sold.length) html += '<div class="dd-sub">卖了</div>' + sold.join('');
     var ses = C.PERIOD_KEYS.filter(function (k) { return d.sessions[k]; }).map(function (k) {
-      return '<div class="dd-buy"><span>' + ic(PICON[k], 16) + PNAME[k] + '营业额</span><b>' + yuan(d.sessions[k].revenueFen) + '</b></div>';
+      return '<div class="dd-buy"><span>' + ic(PICON[k], 16) + PNAME[k] + '</span><b>' + yuan(d.sessions[k].revenueFen) + '</b></div>';
     });
     if (ses.length) html += '<div class="dd-sub">分时段</div>' + ses.join('');
     var buys = S.get().records.filter(function (r) { return !r.deleted && r.type === 'purchase' && r.date === date; });
     if (buys.length || d.fixedFen) {
       html += '<div class="dd-sub">买的东西</div>' + buys.map(function (r) {
-        return '<div class="dd-buy"><span>' + esc(A.purchaseText(r)) + (r.oneTime ? '<span class="ptag once">一次性</span>' : '') +
+        return '<div class="dd-buy"><span>' + esc(A.purchaseText(r)) + (r.oneTime ? '<span class="ptag once">工具大件</span>' : '') +
           '</span><b>' + yuan(r.amountFen) + '</b></div>';
       }).join('') +
         (d.fixedFen ? '<div class="dd-buy"><span>旧版固定开销</span><b>' + yuan(d.fixedFen) + '</b></div>' : '');
     }
 
-    // 出摊时长 → 时薪：点过「开始出摊 / 收摊」的按每一趟算（点某一趟能改时间、地点）；以前的日子还是手动填小时数
-    // 不到 1 小时写“20 分钟”，不到半小时不算时薪
+    // 出摊时长 → 每小时收多少：点过「开始出摊 / 收摊」的按每一趟算（点某一趟能改时间、地点）；以前的日子还是手动填小时数
+    // 不到 1 小时写“20 分钟”，不到半小时不算每小时收多少
     var mins = d.trips.reduce(function (n, t) { return n + C.tripMinutes(t, Date.now()); }, 0);
     var hText = d.trips.length && d.hours < 1 ? Math.round(mins) + ' 分钟' : d.hours + ' 小时';
     if (d.trips.length) html += '<div class="dd-sub">出摊' + (d.hours > 0 ? ' · 共 ' + hText : '') + '</div><div class="dd-trips">' + St.tripRows(d.trips) + '</div>';
     else html += '<div class="dd-sub">出摊时长</div>' + A.hoursRows(date);
     if (d.hours > 0) {
-      html += d.realProfitFen > 0
-        ? '<div class="cheer">辛苦了 ' + hText + (d.hours >= 0.5 ? '，相当于时薪 ' + yuan(Math.round(d.realProfitFen / d.hours)) : '') + '</div>'
-        : '<div class="cheer">辛苦了 ' + hText + '，这天还没赚回来</div>';
+      html += '<div class="cheer">辛苦了 ' + hText + (d.revenueFen > 0 && d.hours >= 0.5 ? '，平均每小时收 ' + yuan(Math.round(d.revenueFen / d.hours / 100) * 100) : '') + '</div>';
     }
     html += '<button class="btn btn-ghost big wide" id="dayClose">关闭</button>';
     A.openSheet(html);
 
     $('dayClose').onclick = A.closeSheet;
+    $('dayTotal').onclick = function () { A.openTotal(date); };
     var tb = document.querySelector('#sheet .dd-trips');
     if (tb) tb.onclick = function (e) {
       var b = e.target.closest('[data-trip]'); if (!b) return;
@@ -339,7 +320,8 @@
     if (!list.length && !thisMonth) return '';
     var byDay = {};
     list.forEach(function (r) { (byDay[r.date] = byDay[r.date] || []).push(r); });
-    var dates = Object.keys(byDay).sort().reverse();
+    var dates = Object.keys(byDay).sort().reverse(), tripsBy = {};
+    S.get().records.forEach(function (r) { if (!r.deleted && r.type === 'trip' && byDay[r.date]) (tripsBy[r.date] = tripsBy[r.date] || []).push(r); });
     var shown = dates.slice(0, state.dn);
     var rank = {}, ri = 0;
     st.products.forEach(function (p) {
@@ -352,13 +334,12 @@
       '<p class="ld-empty">今天还没记账，记了就会出现在这里</p></div>';
     shown.forEach(function (date) {
       var rs = byDay[date].slice().sort(function (a, b) { return (b.at || b.ts || 0) - (a.at || a.ts || 0); });
-      var inFen = 0, outFen = 0, rows = [], group = {}, order = [];
+      var outFen = 0, rows = [], group = {}, order = [];
       rs.forEach(function (r) {
         if (r.type === 'sale') {
           var g = group[r.skuId];
           if (!g) { g = group[r.skuId] = { r: r, qty: 0, fen: 0, n: 0 }; order.push(g); }
           g.qty += r.qty; g.fen += r.qty * r.priceFen; g.n++;
-          inFen += r.qty * r.priceFen;
         }
       });
       // 先放卖的（按规格合并，和首页一样的顺序：商品先后、规格从便宜到贵），再放补记的营业额、盘点，最后是买的
@@ -370,15 +351,19 @@
           '<div class="li-main"><span class="li-t">' + esc(skuLabel(g.r)) + '</span><span class="li-s">' + g.qty + ' ' + esc(unit) + (g.n !== g.qty ? ' · ' + g.n + ' 笔' : '') + '</span></div>' +
           amtHtml(g.fen, true) + chev() + '</div>');
       });
+      // 登记过「一共收了」：这一天的营收按总数，放最上面
+      var sumD = C.summarizeDay(rs.concat(tripsBy[date] || []), date, st, { now: Date.now() }), T = sumD.total;
+      if (T) rows.unshift('<div class="list-item tap" data-dedit="' + T.id + '" role="button" tabindex="0">' + bubble('receipt', 'r') +
+        '<div class="li-main"><span class="li-t">一共收了' + (T.note ? '<span class="li-note">' + esc(T.note) + '</span>' : '') + '</span><span class="li-s">' + (rows.length ? '下面点的包在里面' : '登记的总数') + '</span></div>' +
+        amtHtml(T.amountFen, true) + chev() + '</div>');
       rs.forEach(function (r) {
+        if (r.type === 'extra' && r.total) return;
         if (r.type === 'extra') {
-          inFen += r.amountFen;
-          rows.push('<div class="list-item tap" data-dedit="' + r.id + '" role="button" tabindex="0">' + bubble(PICON[r.session] || 'pen', 'o') +
-            '<div class="li-main"><span class="li-t">登记营业额' + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span><span class="li-s">' + (PNAME[r.session] || '') + '</span></div>' +
+          rows.push('<div class="list-item tap" data-dedit="' + r.id + '" role="button" tabindex="0">' + bubble('coinIn', 'o') +
+            '<div class="li-main"><span class="li-t">另外多收的' + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span><span class="li-s">' + (PNAME[r.session] || '') + '</span></div>' +
             amtHtml(r.amountFen, true) + chev() + '</div>');
         } else if (r.type === 'stock') {
           var sold = stockSold(r), fen = sold * (r.priceFen || 0);
-          inFen += fen;
           rows.push('<div class="list-item tap" data-dstock="' + r.id + '" role="button" tabindex="0">' + bubble(window.Icons.forProduct(r.productName || ''), 'y') +
             '<div class="li-main"><span class="li-t">' + esc(skuLabel(r)) + '</span><span class="li-s">' + (PNAME[r.session] ? PNAME[r.session] + ' · ' : '') + '带 ' + (r.brought || 0) + ' 剩 ' + (r.left || 0) + ' · 卖了 ' + sold + ' ' + esc(A.unitOfProduct(r.productId)) + '</span></div>' +
             amtHtml(fen, true) + chev() + '</div>');
@@ -387,15 +372,13 @@
       rs.forEach(function (r) {
         if (r.type !== 'purchase') return;
         outFen += r.amountFen;
-        var cat = A.buyCat(r.category);
-        var sub = r.oneTime ? '一次性' : r.productName ? '算给' + r.productName : '';
-        rows.push('<div class="list-item tap" data-dedit="' + r.id + '" role="button" tabindex="0">' + bubble(cat[2], 's') +
-          '<div class="li-main"><span class="li-t">' + esc(A.catName(r.category)) + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span>' +
-          (sub ? '<span class="li-s">' + esc(sub) + '</span>' : '') + '</div>' +
+        rows.push('<div class="list-item tap" data-dedit="' + r.id + '" role="button" tabindex="0">' + bubble(A.buyIcon(r), 's') +
+          '<div class="li-main"><span class="li-t">' + esc(A.purchaseText(r)) + '</span>' +
+          (r.oneTime ? '<span class="li-s">工具大件</span>' : '') + '</div>' +
           amtHtml(r.amountFen, false) + chev() + '</div>');
       });
       html += '<div class="card life-day biz-day' + (date === td ? ' today-day' : '') + '"><div class="ld-head"><span>' + (date === td ? '<b class="ld-today">今天</b>' : '') + dateLabel(date) + '</span><span class="ld-sum">' +
-        (inFen ? '<em class="up">收 ' + yuan(inFen) + '</em>' : '') + (outFen ? '<em>支 ' + yuan(outFen) + '</em>' : '') + '</span></div>' +
+        (sumD.revenueFen ? '<em class="up">收 ' + yuan(sumD.revenueFen) + '</em>' : '') + (outFen ? '<em>支 ' + yuan(outFen) + '</em>' : '') + '</span></div>' +
         rows.join('') + '</div>';
     });
     if (dates.length > shown.length) html += '<button class="fold" data-dmore="1">再看 ' + Math.min(7, dates.length - shown.length) + ' 天' + ic('down', 18) + '</button>';
@@ -407,7 +390,7 @@
     if (r.type === 'sale') return r.qty + ' ' + A.unitOfProduct(r.productId) + ' ' + skuLabel(r);
     if (r.type === 'stock') return skuLabel(r) + '盘点';
     if (r.type === 'purchase') return A.purchaseText(r) + ' ' + yuan(r.amountFen);
-    return '登记营业额 ' + yuan(r.amountFen);
+    return (r.total ? '一共收了 ' : '另外多收的 ') + yuan(r.amountFen);
   }
   function delRec(id, after) {
     var r = findRec(id); if (!r) return;
@@ -474,47 +457,31 @@
     $('rdChange').onclick = function () { St.openRest(date, again); };
   }
 
-  // ---------- 早市、午市、晚市对比 ----------
-  function sessionCard(R) {
-    var keys = C.PERIOD_KEYS.filter(function (k) { return R.sessions[k].count; });
-    if (!R.sessions.noon.count) keys = ['am', 'pm'];   // 没出过午市就只比早晚市
-    function col(k) {
-      var x = R.sessions[k], name = ic(PICON[k], 18) + PNAME[k];
-      if (!x.count) return '<div class="cmp-col"><div class="cmp-h">' + name + '</div><div class="muted small">这段时间没出</div></div>';
-      return '<div class="cmp-col"><div class="cmp-h">' + name + '</div>' +
-        '<div><span>出摊</span><b>' + x.count + ' 场</b></div>' +
-        '<div><span>每场营业额</span><b>' + yuan(x.avgRevenueFen) + '</b></div>' +
-        '<div><span>每场赚</span><b class="' + signCls(x.avgProfitFen) + '">' + yuan(x.avgProfitFen) + '</b></div></div>';
-    }
-    var done = keys.filter(function (k) { return R.sessions[k].count; });
-    var verdict = '';
-    if (done.length >= 2) {
-      var sorted = done.slice().sort(function (a, b) { return R.sessions[b].avgProfitFen - R.sessions[a].avgProfitFen; });
-      var best = sorted[0], worst = sorted[sorted.length - 1];
-      var diff = R.sessions[best].avgProfitFen - R.sessions[worst].avgProfitFen;
-      verdict = diff < 100 ? '几个时段差不多，都值得做。' : PNAME[best] + '每场比' + PNAME[worst] + '多赚 ' + yuan(diff) + '。';
-      done.forEach(function (k) { if (R.sessions[k].avgProfitFen < 0) verdict += PNAME[k] + '每场平均在亏钱，值得想想还要不要做。'; });
-    } else if (done.length === 1) {
-      verdict = '这段时间只出了' + PNAME[done[0]] + '，出过两个时段才能比较。';
-    }
-    return '<div class="card"><div class="card-title">' + ic('sun', 20) + '哪个时段更赚' +
-      tip('都是平均每场的数。每一笔按记账时间自动分到早市、午市、晚市。买东西是按天记的，分不清哪场用的，所以每场赚多少 = 这场营业额 − 卖出份数 × 单份成本（「估算」页里账本实测的成本）。') + '</div>' +
-      '<div class="cmp' + (keys.length === 3 ? ' three' : '') + '">' + keys.map(col).join('') + '</div>' +
-      (verdict ? '<div class="verdict">' + verdict + '</div>' : '') + '</div>';
+  // ---------- 什么都没记的日子：补登那天一共收了多少，或者标没出摊 ----------
+  function openBlank(date) {
+    if (date === A.today()) { St.openRest(date, function () { render(); }); return; }
+    A.openSheet('<h3>' + dateLabel(date) + '</h3><div class="center muted small" style="margin:-6px 0 12px">这天什么都没记</div>' +
+      '<button class="btn btn-red big wide" id="blTotal">' + ic('receipt', 20) + '出摊了，补登一共收了多少</button>' +
+      '<button class="btn btn-ghost big wide" id="blRest">那天没出摊</button>' +
+      '<button class="link-btn wide-link muted-link" id="blClose">关闭</button>');
+    $('blClose').onclick = A.closeSheet;
+    $('blTotal').onclick = function () { A.openTotal(date); };
+    $('blRest').onclick = function () { St.openRest(date, function () { render(); }); };
   }
 
   // ---------- 回本进度（从开张算起，不受上面时间段影响） ----------
-  function paybackCard(st, ci, td) {
-    var p = C.payback(S.get().records, st, td, ci.bySku);
+  function paybackCard(st, td) {
+    var p = C.payback(S.get().records, st, td, Date.now());
     if (p.investFen <= 0) return '';
-    var rule = '要回本的钱 = 开张设备 ' + yuan(p.equipmentFen) + (p.oneTimeFen ? ' + 一次性支出 ' + yuan(p.oneTimeFen) : '') +
-      ' = ' + yuan(p.investFen) + '。已经赚回 = 从开张到今天每天经营利润加起来。' +
-      (p.daysLeft ? '还要几天 = 还差的钱 ÷ 最近 14 个出摊日平均每天赚的 ' + yuan(p.avgDailyFen) + '。' : '');
+    var rule = '投进去的钱 = ' + (p.same ? '开张投入 ' + yuan(p.equipmentFen) + '（和一笔一笔记的工具大件是同一批，只算一遍）'
+        : '开张投入 ' + yuan(p.equipmentFen) + (p.oneTimeFen ? ' + 工具大件 ' + yuan(p.oneTimeFen) : '')) +
+      '。已经收回 = 从开张到今天一共收的 ' + yuan(p.revenueFen) + ' − 买材料花的 ' + yuan(p.purchaseFen) + '，都是实打实的钱。' +
+      (p.daysLeft ? '还要几天 = 还差的钱 ÷ 平均每个出摊日剩下的 ' + yuan(p.avgDailyFen) + (p.byPct ? '（最近 14 天营收按成本占 ' + A.costPct() + '% 估）' : '（从开张到现在平均）') + '。' : '');
     var html = '<div class="card"><div class="card-title">' + ic('store', 20) + '回本进度' + tip(rule) + '<small>从开张算起</small></div>' +
-      '<div class="pay-num">已经赚回 <b>' + yuan(Math.max(0, p.earnedFen)) + '</b> / ' + yuan(p.investFen) + '</div>' +
+      '<div class="pay-num">已经收回 <b>' + yuan(Math.max(0, p.earnedFen)) + '</b> / ' + yuan(p.investFen) + '</div>' +
       '<div class="pay-bar' + (p.reached ? ' done' : '') + '"><i style="width:' + Math.round(p.ratio * 100) + '%"></i></div>';
-    if (p.reached) html += '<div class="cheer">已经全部回本！之后赚的都是自己的</div>';
-    else if (p.earnedFen < 0) html += '<div class="verdict">累计下来还是亏的，先把每天保本做到。</div>';
+    if (p.reached) html += '<div class="cheer">已经全部回本！之后收的都是自己赚的</div>';
+    else if (p.earnedFen < 0) html += '<div class="verdict">刚开张囤了不少货，收的还没盖过买材料的，多出几天摊就上来了。</div>';
     else if (p.daysLeft) {
       html += '<div class="verdict">照现在的速度，大约再出摊 <b class="up">' + p.daysLeft + '</b> 天回本</div>';
       // 下雨、车坏不出摊的日子也算进去，换算成日历上的天数
@@ -551,7 +518,7 @@
     var rd = e.target.closest('[data-rday]');
     if (rd) { openRestDay(rd.dataset.rday); return; }
     var bl = e.target.closest('[data-blank]');
-    if (bl) { St.openRest(bl.dataset.blank, function () { render(); }); return; }
+    if (bl) { openBlank(bl.dataset.blank); return; }
     // 明细
     if (e.target.closest('[data-dmore]')) { state.dn += 7; render(); return; }
     var ds = e.target.closest('[data-dsale]');
@@ -559,7 +526,7 @@
     var dk = e.target.closest('[data-dstock]');
     if (dk) { openStock(dk.dataset.dstock); return; }
     var de = e.target.closest('[data-dedit]');
-    if (de) { var rec = findRec(de.dataset.dedit); if (rec) window.Life.edit(rec); return; }
+    if (de) { var rec = findRec(de.dataset.dedit); if (rec) { if (rec.type === 'extra' && rec.total) A.openTotal(rec.date); else window.Life.edit(rec); } return; }
   });
   // 用键盘（读屏）也能点开明细里的一行
   document.getElementById('page-ledger').addEventListener('keydown', function (e) {

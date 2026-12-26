@@ -3,7 +3,7 @@
  *
  * 生活账的记录长这样：{ type: 'life', date, dir: 'out'|'in', cat, amountFen, note, who（借还才有：跟谁） }
  * 它不会算进摆摊的利润（calc.js 的 summarizeRange 会跳过它）。
- * 经营账从这里记，和首页的快捷按钮记的是同一种记录：支出 → purchase，收入 → extra（营业额）。
+ * 经营账从这里记，和首页的快捷按钮记的是同一种记录：买东西 → purchase（只写买了什么、多少钱），营收 → extra（一共收了 / 另外多收的）。
  */
 (function () {
   'use strict';
@@ -38,14 +38,12 @@
     return { borrow: '借了 ' + who + ' 的钱', repay: '还了 ' + who + ' 的钱', lend: who + ' 借了我的钱', collect: who + ' 还了我的钱' }[cat];
   }
   function loanDir(cat) { return cat === 'borrow' || cat === 'collect' ? 'in' : 'out'; }
-  var BIZ_COLOR = { meat: 'r', noodle: 'o', gas: 'y', seasoning: 'n', pack: 'b', other: 's' };
-  function bizCats(dir, all) {
-    if (dir === 'in') return [['am', '早市', 'sunrise', 'y'], ['noon', '午市', 'sun', 'o'], ['pm', '晚市', 'moon', 'p']];
-    return A.buyCats(all).map(function (c) { return [c[0], c[1], c[2], BIZ_COLOR[c[0]] || 's']; });
-  }
+  // 营收：一天一个总数，或者另外多收的一笔（没点的现金、卖了别的）
+  var BIZ_IN = [['total', '一共收了', 'receipt', 'r'], ['more', '另外多收的', 'coinIn', 'o']];
+  function buying() { return E && E.book === 'biz' && E.dir === 'out'; }
   /** 一个账本一个方向的分类：自带的 + 家里人自己加的（「其他」永远在最后）。all = 连藏起来的也要（显示老账用） */
   function catsOf(book, dir, all) {
-    if (book !== 'life') return bizCats(dir, all);
+    if (book !== 'life') return dir === 'in' ? BIZ_IN : [];
     var base = LIFE[dir];
     if (dir === 'loan') return base;
     return base.slice(0, base.length - 1).concat(A.customCats(dir, all), [base[base.length - 1]]);
@@ -54,7 +52,7 @@
     var list = catsOf(book, dir, true);
     var hit = list.filter(function (c) { return c[0] === id; })[0];
     if (!hit && book === 'life') hit = LIFE.loan.filter(function (c) { return c[0] === id; })[0];
-    return hit || list[list.length - 1];
+    return hit || list[list.length - 1] || ['', '', 'bag', 's'];
   }
   function catBubble(c, size) {
     return A.cb(c[2], c[3], size || 26);
@@ -88,19 +86,21 @@
   // =====================================================
   var E = null;        // 正在记的这一笔
   var lastCat = {};    // 每个账本、每个方向上次选的分类
-  var lastBook = 'life';   // 上次记到哪个账本
+  var lastBook = '';   // 上次记到哪个账本；刚打开时：家里的账记过就先开生活账本，从来没记过就开经营账本
 
   function open(opt) {
     opt = opt || {};
-    E = { book: opt.book || lastBook, dir: 'out', cat: null, expr: '', date: A.today(), note: '', who: '', forPid: null };
+    A.hideToast();   // 提示条在最上面，别挡住这里的「生活账本 / 经营账本」
+    E = { book: opt.book || lastBook || (S.get().records.some(function (r) { return !r.deleted && r.type === 'life'; }) ? 'life' : 'biz'), dir: 'out', cat: null, expr: '', date: A.today(), note: '', who: '', kind: null, bcat: '' };
+    if (E.book === 'biz') E.date = A.bizToday();
     pickDefaultCat();
     var r = opt.edit;
     if (r) {
       // 改一笔：把原来的金额、分类、日期、备注都填好；记的是哪种账不能换（要换就删了重记）
       E.editId = r.id; E.expr = C.fmt(r.amountFen); E.date = r.date; E.note = r.note || '';
       if (r.type === 'life') { E.book = 'life'; E.dir = C.isLoan(r) ? 'loan' : (r.dir === 'in' ? 'in' : 'out'); E.cat = r.cat; E.who = r.who || ''; }
-      else if (r.type === 'purchase') { E.book = 'biz'; E.dir = 'out'; E.cat = r.category; E.forPid = r.oneTime ? '__once' : (r.productId || ''); }
-      else if (r.type === 'extra') { E.book = 'biz'; E.dir = 'in'; E.cat = r.session || 'pm'; }
+      else if (r.type === 'purchase') { E.book = 'biz'; E.dir = 'out'; E.bcat = r.category; E.kind = r.oneTime ? 'once' : 'use'; if (!E.note) E.note = A.catName(r.category); }
+      else if (r.type === 'extra') { E.book = 'biz'; E.dir = 'in'; E.cat = r.total ? 'total' : 'more'; }
       E.old = JSON.parse(JSON.stringify(r));
     }
     var box = document.createElement('div');
@@ -116,21 +116,18 @@
     E = null;
   }
   function pickDefaultCat() {
+    if (buying()) { E.cat = ''; E.kind = null; E.bcat = ''; return; }
     var key = E.book + E.dir;
     var list = catsOf(E.book, E.dir), last = lastCat[key];
-    E.cat = last && list.some(function (c) { return c[0] === last; }) ? last : list[0][0];
-    E.forPid = defaultFor();
+    E.cat = E.book === 'life' && last && list.some(function (c) { return c[0] === last; }) ? last : list[0][0];
   }
-  // 经营支出默认算给谁：肉和粉面算给主打商品，其他算“通用”（和首页的规则一样）
-  function defaultFor() {
-    if (E.book !== 'biz' || E.dir !== 'out') return null;
-    var st = A.settings(), mainF = C.findSku(st, st.mainSkuId);
-    return (E.cat === 'meat' || E.cat === 'noodle') && mainF ? mainF.product.id : '';
-  }
+  /** 买的这样算材料还是工具大件：自己点过就按点的，没点过按名字猜 */
+  function kindOf() { return E.kind || (C.isTool(E.note) ? 'once' : 'use'); }
+  function sameName(a, b) { return String(a || '').replace(/\s+/g, '') === String(b || '').replace(/\s+/g, ''); }
 
   function draw() {
     var box = $('entry'); if (!box) return;
-    var cats = catsOf(E.book, E.dir), st = A.settings();
+    var cats = catsOf(E.book, E.dir), buy = buying();
     var html =
       '<div class="en-head">' +
         '<button class="en-close" id="enClose" aria-label="关闭">' + ic('x', 22) + '</button>' +
@@ -143,16 +140,21 @@
       // 改一笔时：生活账的支出和收入可以互换（记反了），借还和经营账不换
       (E.editId && (E.book === 'biz' || E.dir === 'loan') ? '' :
       '<div class="en-dir" role="tablist" aria-label="支出还是收入">' +
-        '<button data-dir="out" role="tab" aria-selected="' + (E.dir === 'out') + '"' + (E.dir === 'out' ? ' class="on"' : '') + '>' + (E.book === 'biz' ? '进货花钱' : '支出') + '</button>' +
-        '<button data-dir="in" role="tab" aria-selected="' + (E.dir === 'in') + '"' + (E.dir === 'in' ? ' class="on"' : '') + '>' + (E.book === 'biz' ? '营业额' : '收入') + '</button>' +
+        '<button data-dir="out" role="tab" aria-selected="' + (E.dir === 'out') + '"' + (E.dir === 'out' ? ' class="on"' : '') + '>' + (E.book === 'biz' ? '买东西' : '支出') + '</button>' +
+        '<button data-dir="in" role="tab" aria-selected="' + (E.dir === 'in') + '"' + (E.dir === 'in' ? ' class="on"' : '') + '>' + (E.book === 'biz' ? '营收' : '收入') + '</button>' +
         (E.book === 'life' && !E.editId ? '<button data-dir="loan" role="tab" aria-selected="' + (E.dir === 'loan') + '"' + (E.dir === 'loan' ? ' class="on"' : '') + '>借还</button>' : '') +
       '</div>') +
-      (E.dir === 'loan' ? loanGrid() :
+      (E.dir === 'loan' ? loanGrid() : buy ?
+      // 买东西：常买的点一下就填好名字，没有的在下面写
+      '<div class="en-cats" id="enCats">' + A.quickBuys(8).map(function (x) {
+        return '<button class="en-cat" data-bname="' + esc(x.name) + '" data-bcat="' + esc(x.cat || '') + '" aria-pressed="false">' +
+          A.cb(A.buyIcon({ note: x.name, category: x.cat || 'other' }), 's', 26) + '<span>' + esc(x.name) + '</span></button>';
+      }).join('') + '</div>' :
       '<div class="en-cats' + (cats.length <= 6 ? ' few' : '') + '" id="enCats">' + cats.map(function (c) {
         return '<button class="en-cat' + (c[0] === E.cat ? ' on' : '') + '" data-cat="' + c[0] + '" aria-pressed="' + (c[0] === E.cat) + '">' +
           catBubble(c) + '<span>' + esc(c[1]) + '</span></button>';
       }).join('') +
-      (E.book === 'life' || E.dir === 'out' ? '<button class="en-cat en-add" id="enAddCat" aria-label="自己加一个分类"><span class="cb">' + ic('plus', 24) + '</span><span>添加</span></button>' : '') +
+      (E.book === 'life' ? '<button class="en-cat en-add" id="enAddCat" aria-label="自己加一个分类"><span class="cb">' + ic('plus', 24) + '</span><span>添加</span></button>' : '') +
       '</div>') +
       '<div class="en-pad">' +
         '<div class="en-amt">' +
@@ -161,14 +163,12 @@
         '</div>' +
         '<div class="en-meta">' +
           '<button class="en-date" id="enDate">' + ic('cal', 18) + '<span id="enDateT"></span></button>' +
-          '<input id="enNote" type="text" autocomplete="off" aria-label="' + (E.dir === 'loan' ? '跟谁' : '备注') + '" maxlength="' + (E.dir === 'loan' ? 12 : 40) + '">' +
+          '<input id="enNote" type="text" autocomplete="off" aria-label="' + (E.dir === 'loan' ? '跟谁' : buy ? '买了什么' : '备注') + '" maxlength="' + (E.dir === 'loan' ? 12 : 40) + '">' +
         '</div>' +
         (E.dir === 'loan' ? '<div class="en-for" id="enWho"></div>' : '') +
-        (E.book === 'biz' && E.dir === 'out' ?
-          '<div class="en-for" id="enFor"><span>算给' + A.tip('选了商品，这笔钱只算进它的成本；「通用」按营业额比例分给所有商品；「一次性」是摊车、广告这类，不算进当天利润和单份成本，只算进总账和回本。') + '</span>' +
-            '<button data-for="">通用</button>' +
-            st.products.map(function (p) { return '<button data-for="' + esc(p.id) + '">' + esc(p.name) + '</button>'; }).join('') +
-            '<button data-for="__once" class="once">一次性</button></div>' : '') +
+        (buy ? '<div class="en-for" id="enFor"><span>算作' + A.tip(A.KIND_TIP) + '</span>' +
+            '<button data-kind="use">材料</button><button data-kind="once">工具大件</button></div>' : '') +
+        (E.book === 'biz' && E.dir === 'in' ? '<div class="en-tip" id="enTip"></div>' : '') +
         '<div class="keys" id="enKeys">' +
           ['1', '2', '3', 'del', '4', '5', '6', '+', '7', '8', '9', '-', 'again', '0', '.', 'ok'].map(function (k) {
             if (k === 'del') return '<button data-k="del" aria-label="删掉一位">' + ic('del', 26) + '</button>';
@@ -184,7 +184,7 @@
     var note = $('enNote');
     note.value = E.dir === 'loan' ? E.who : E.note;
     note.oninput = function () {
-      if (E.dir === 'loan') { E.who = note.value; markWho(); } else E.note = note.value;
+      if (E.dir === 'loan') { E.who = note.value; markWho(); } else { E.note = note.value; if (buying()) { if (!E.editId) E.bcat = ''; refreshPad(); } }
     };
     refreshPad();
     var on = box.querySelector('.en-cat.on');
@@ -234,7 +234,8 @@
 
   function refreshPad() {
     var c = findCat(E.book, E.dir, E.cat), loan = E.dir === 'loan';
-    $('enCn').innerHTML = catBubble(c, 20) + '<span>' + esc(E.book === 'biz' && E.dir === 'in' ? c[1] + '营业额' : c[1]) + '</span>';
+    if (buying()) $('enCn').innerHTML = A.cb(E.note.trim() ? A.buyIcon({ note: E.note, category: E.bcat || 'other', oneTime: kindOf() === 'once' }) : 'bag', 's', 20) + '<span>买东西</span>';
+    else $('enCn').innerHTML = catBubble(c, 20) + '<span>' + esc(c[1]) + '</span>';
     var num = $('enAmt').parentNode, inDir = loan ? loanDir(E.cat) === 'in' : E.dir === 'in';
     num.classList.toggle('in', inDir); num.classList.toggle('out', !inDir);
     var shown = (E.expr || '0').replace(/-/g, '−');
@@ -243,14 +244,21 @@
     var v = C.evalAmount(E.expr);
     $('enEq').textContent = hasOp && !isNaN(v) ? '= ' + yuan(v) : '';
     $('enDateT').textContent = dateLabel(E.date);
-    var isOther = E.cat === 'other';
-    $('enNote').placeholder = loan ? LOAN_ASK[E.cat] : E.book === 'biz' && E.dir === 'out' && isOther ? '买了什么（要写）' : '备注（可不填）';
+    $('enNote').placeholder = loan ? LOAN_ASK[E.cat] : buying() ? '买了什么（要写）' : '备注（可不填）';
     if (loan) whoChips();
-    var fr = $('enFor');
-    if (fr) fr.querySelectorAll('[data-for]').forEach(function (b) {
-      var on = b.dataset.for === E.forPid;
-      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
-    });
+    if (buying()) {
+      var kd = kindOf();
+      $('enFor').querySelectorAll('[data-kind]').forEach(function (b) { var on = b.dataset.kind === kd; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+      $('enCats').querySelectorAll('[data-bname]').forEach(function (b) { var on = sameName(b.dataset.bname, E.note); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    }
+    if ($('enTip')) $('enTip').innerHTML = inTip();
+  }
+  /** 记营收时在键盘上面说一句：已经点了多少、会怎么算 */
+  function inTip() {
+    if (E.cat === 'more') return '没点上的、卖了别的，加到这一天的营收里';
+    var t = A.tapped(E.date), fen = C.evalAmount(E.expr), cur = C.dayTotal(S.get().records, E.date);
+    var more = A.totalNote(fen, t);
+    return more || (cur && !E.editId ? '这天登记过 ' + yuan(cur.amountFen) + '，再填就改成新的' : t.fen ? '一笔一笔记的有 ' + yuan(t.fen) + '，包在总数里' : '这一天收款记录的总数 + 现金');
   }
 
   // 键盘：一个数最多 8 位整数、2 位小数；可以 12+5−3 这样加减
@@ -300,29 +308,29 @@
     if (E.book === 'life') {
       S.add({ type: 'life', date: E.date, dir: E.dir, cat: c[0], amountFen: fen, note: note });
     } else if (E.dir === 'out') {
-      if (c[0] === 'other' && !note) { A.toast('请在备注里写一下买了什么'); $('enNote').focus(); return; }
-      var st = A.settings(), once = E.forPid === '__once';
-      var pr = st.products.filter(function (p) { return p.id === E.forPid; })[0];
-      S.add({ type: 'purchase', date: E.date, category: c[0], amountFen: fen, note: note,
-              productId: pr ? pr.id : '', productName: pr ? pr.name : '', oneTime: once });
-      if (once) tail += '（一次性）';
+      if (!note) { A.toast('写一下买了什么'); $('enNote').focus(); return; }
+      var dup = A.dupBuy(note, fen, E.date);
+      if (dup && !confirm((dup.date === E.date ? '这一天' : dateLabel(dup.date)) + '已经记过「' + note + '」' + yuan(fen) + ' 了。\n是又买了一次吗？点「确定」就再记一笔。')) return;
+      var rec = A.addBuy({ note: note, fen: fen, date: E.date, kind: E.kind, cat: E.bcat });
+      name = ''; if (rec.oneTime) tail += '（工具大件）';
+    } else if (c[0] === 'total') {
+      var tot = A.saveTotal(E.date, fen);
+      if (note) S.update(tot.id, { note: note });
     } else {
-      // 从「+」补记的营业额：自己选的时段，没有具体时间
-      S.add({ type: 'extra', date: E.date, session: c[0], periodManual: true, noTime: true, amountFen: fen, note: note });
-      name += '营业额';
+      S.add(Object.assign({ type: 'extra', date: E.date, amountFen: fen, note: note, noTime: true }, window.Stall.tripFields(E.date)));
     }
     lastCat[E.book + E.dir] = c[0];
-    A.toast('已记：' + name + (note ? '·' + note : '') + ' ' + (E.dir === 'in' ? '+' : '') + yuan(fen) + tail);
+    A.toast('已记：' + name + (note ? (name ? '·' : '') + note : '') + ' ' + (E.dir === 'in' && c[0] !== 'total' ? '+' : '') + yuan(fen) + tail);
     if (window.navigator.vibrate) navigator.vibrate(25);
     A.refresh();
-    if (again) { E.expr = ''; E.note = ''; $('enNote').value = ''; refreshPad(); }
+    if (again) { E.expr = ''; E.note = ''; E.kind = null; E.bcat = ''; $('enNote').value = ''; refreshPad(); }
     else close();
   }
 
   // ---------- 改一笔 / 删一笔（从账本明细点进来） ----------
   function editText(r) {
     if (r.type === 'purchase') return A.purchaseText(r) + ' ' + yuan(r.amountFen);
-    if (r.type === 'extra') return (A.SESSION_NAME[r.session] || '') + '营业额 ' + yuan(r.amountFen);
+    if (r.type === 'extra') return (r.total ? '一共收了 ' : '另外多收的 ') + yuan(r.amountFen);
     var c = findCat('life', r.dir === 'in' ? 'in' : 'out', r.cat);
     return (C.isLoan(r) ? loanPhrase(r.cat, r.who) : c[1]) + (r.note ? '·' + r.note : '') + ' ' + yuan(r.amountFen);
   }
@@ -336,12 +344,20 @@
       } else patch.dir = E.dir;
       patch.cat = c[0];
     } else if (old.type === 'purchase') {
-      if (c[0] === 'other' && !note) { A.toast('请在备注里写一下买了什么'); $('enNote').focus(); return; }
-      var pr = A.settings().products.filter(function (p) { return p.id === E.forPid; })[0];
-      patch.category = c[0]; patch.oneTime = E.forPid === '__once';
-      patch.productId = pr ? pr.id : ''; patch.productName = pr ? pr.name : '';
+      if (!note) { A.toast('写一下买了什么'); $('enNote').focus(); return; }
+      patch.oneTime = kindOf() === 'once';
+      // 名字没改，分类就不动；改了名字按新名字猜
+      patch.category = sameName(note, old.note) || E.bcat !== old.category ? E.bcat || C.guessCat(note) : C.guessCat(note);
+      if (patch.category === old.category && !old.note && sameName(note, A.catName(old.category))) patch.note = '';
     } else if (old.type === 'extra') {
-      patch.session = c[0]; patch.periodManual = true;
+      // 「一共收了」和「另外多收的」可以互换：以前补记的营业额其实是当天总数，点一下就改过来
+      patch.total = c[0] === 'total' ? true : undefined;
+      if (patch.total) {
+        var live = E.date === A.bizToday();
+        patch.at = live ? Date.now() : undefined; patch.noTime = live ? undefined : true;
+      } else if (old.total || E.date !== old.date) {
+        Object.assign(patch, { noTime: true, at: undefined }, window.Stall.tripFields(E.date));
+      }
     }
     // 撤销用：把这些字段改回原来的样子（原来没有的字段就删掉）
     var back = {};
@@ -367,9 +383,9 @@
     var b;
     if (e.target.closest('#enClose')) { close(); return; }
     if (e.target.closest('#enAddCat')) {
-      A.openCatEditor(E.book === 'biz' ? 'buy' : E.dir, function (id) {
+      A.openCatEditor(E.dir, function (id) {
         if (!$('entry') || !E) return;
-        if (id) { E.cat = id; E.forPid = defaultFor(); }
+        if (id) E.cat = id;
         else if (!catsOf(E.book, E.dir).some(function (c) { return c[0] === E.cat; })) pickDefaultCat();
         draw();
       });
@@ -377,6 +393,9 @@
     }
     if ((b = e.target.closest('[data-book]'))) {
       if (b.dataset.book === E.book) return;
+      // 过了零点、还算前一天的摆摊账：换到经营账本时日期跟着变，换回来再变回今天
+      if (b.dataset.book === 'biz' && E.date === A.today()) E.date = A.bizToday();
+      else if (b.dataset.book === 'life' && E.date === A.bizToday()) E.date = A.today();
       E.book = b.dataset.book; E.dir = 'out'; pickDefaultCat(); draw(); return;
     }
     if ((b = e.target.closest('[data-dir]'))) {
@@ -384,14 +403,15 @@
       E.dir = b.dataset.dir; pickDefaultCat(); draw(); return;
     }
     if ((b = e.target.closest('[data-cat]'))) {
-      E.cat = b.dataset.cat; E.forPid = defaultFor();
+      E.cat = b.dataset.cat;
       box.querySelectorAll('.en-cat, .loan-btn').forEach(function (x) {
         var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on);
       });
       refreshPad(); return;
     }
     if ((b = e.target.closest('[data-who]'))) { E.who = b.dataset.who; $('enNote').value = E.who; markWho(); return; }
-    if ((b = e.target.closest('[data-for]'))) { E.forPid = b.dataset.for; refreshPad(); return; }
+    if ((b = e.target.closest('[data-bname]'))) { E.note = b.dataset.bname; E.bcat = b.dataset.bcat; $('enNote').value = E.note; refreshPad(); return; }
+    if ((b = e.target.closest('[data-kind]'))) { E.kind = b.dataset.kind; refreshPad(); return; }
     if (e.target.closest('#enDate')) { openDatePicker(); return; }
     if ((b = e.target.closest('[data-k]'))) {
       var k = b.dataset.k;
@@ -525,7 +545,7 @@
     return { head: head, body: html };
   }
 
-  /** 12 个月的柱状图（经营账本也用它）。kind：out 支出（棕色）/ in 收入（红）/ bal、profit 正红负绿 */
+  /** 12 个月的柱状图（经营账本也用它）。kind：out 支出（棕色）/ in 收入（红）/ bal 正红负绿 */
   function monthBars(vals, o) {
     var W = 340, H = 168, T = 16, B = 138, ph = B - T;
     var top = Math.max(0, Math.max.apply(null, vals)), bot = Math.min(0, Math.min.apply(null, vals));

@@ -48,7 +48,7 @@
         },
         equipmentFen: 600000,
         costWindowDays: 14,      // 实测成本看最近几天的账
-        goal: { type: 'profit', profitFen: 0, bowls: 0 },
+        goal: { type: 'revenue', revenueFen: 0, bowls: 0 },
         periods: { am: '02:00', noon: '10:30', pm: '16:00' },   // 早市、午市、晚市从几点开始
         places: []               // 出摊地点 [{ id, name, usedTs }]
       },
@@ -103,7 +103,7 @@
   // 某天某场第一次记账时，记一条“出摊”记录，把当时的固定开销存下来
   // v14 起：记在某一趟里的（有 trip），不再需要这条“出摊”记录
   function ensureSession(rec) {
-    if (!rec.session || rec.type === 'session' || rec.trip) return;
+    if (!rec.session || rec.type === 'session' || rec.trip || rec.total) return;
     var exists = data.records.some(function (r) {
       return !r.deleted && r.type === 'session' && r.date === rec.date && r.session === rec.session;
     });

@@ -18,7 +18,7 @@
   <main>
     <!-- ========== 今日 ========== -->
     <section class="page" id="page-today">
-      <!-- 红色顶栏：随摊记 + 日期、出摊状态、今天赚了多少（+ 目标环、三个数）、说一句帮你记账 -->
+      <!-- 红色顶栏：随摊记 + 日期、出摊状态、今天营收（+ 目标环、三个数）、说一句帮你记账 -->
       <header class="head today-head">
         <h1 class="brand" id="pageTitle"><img class="logo" src="icons/suitanji-192.png" alt="" width="30" height="30"><span class="brand-n">随摊记</span><span class="date" id="todayLabel"></span></h1>
         <div id="stallBar"></div>
@@ -31,12 +31,12 @@
         <!-- 收摊后 / 很久没备份时的提醒（出摊中不出来） -->
         <div class="banner" id="backupBanner" hidden></div>
 
-        <!-- 卖货：点一下记一份；一次记好几份 / 直接登记营业额 -->
+        <!-- 卖货：点一下记一份；一次记好几份 / 登记今天一共收了多少 -->
         <div class="card sell-card">
           <div id="quickButtons"></div>
           <div class="row2 sell-more">
             <button class="btn btn-soft" id="btnBatch"><i data-icon="stack"></i>一次记好几份</button>
-            <button class="btn btn-soft" id="btnExtra"><i data-icon="receipt"></i>直接登记营业额</button>
+            <button class="btn btn-soft" id="btnExtra"><i data-icon="receipt"></i>登记总收款</button>
           </div>
         </div>
 
@@ -51,14 +51,14 @@
 
         <!-- 今天买东西 -->
         <div class="card buy-card">
-          <div class="card-title">今天买东西<small id="buySum">点图标记一笔</small></div>
-          <div class="cats" id="purchaseButtons"></div>
+          <div class="card-title">今天买东西<small id="buySum"></small></div>
+          <div id="purchaseButtons"></div>
           <div class="buy-list" id="purchaseList"></div>
         </div>
       </div>
     </section>
 
-    <!-- ========== 看板（原来的估算 / 计算器）：怎么摆更赚钱 + 算一算 ========== -->
+    <!-- ========== 看板（原来的估算 / 计算器）：怎么摆收得多 + 算一算 ========== -->
     <section class="page" id="page-calc" hidden></section>
 
     <!-- ========== 账本 ========== -->

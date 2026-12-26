@@ -6,13 +6,18 @@
  *   - 规格、分类只能是账本里有的；对不上的不记，告诉用户
  *   - 金额必须大于 0、不超过 1000 万；份数是 1~9999 的整数
  *   - 日期不能是以后，也不能早于一年前；没说就是今天
+ * v23 起它能动整本账：每一笔都带编号（k12 这样），删、改、出摊时间、目标、设置都行；做了什么都有卡片、能撤销。
+ * 一次最多动 200 笔；清空账本、导入备份不给它做，要家里人自己点。
  */
 (function (root) {
   'use strict';
 
   var MAX_FEN = 1000000000;          // 1000 万元
+  var MAX_BATCH = 200;               // 一次最多删 / 改这么多笔
   var PERIODS = { am: '早市', noon: '午市', pm: '晚市' };
   var LOAN = { borrow: '我借了别人的钱', repay: '我还了别人的钱', lend: '别人借了我的钱', collect: '别人还了我的钱' };
+
+  var REST = { rain: '下雨、天气不好', car: '车坏了', sick: '身体不舒服', family: '家里有事', rest: '休息', other: '其他' };
 
   function pad(n) { return n < 10 ? '0' + n : String(n); }
   function addDays(date, n) {
@@ -41,6 +46,27 @@
     if (v > today || v < addDays(today, -366)) return today;
     return v;
   }
+  /** 钟点：'9:30' → '09:30'；不对返回 '' */
+  function okTime(v) {
+    var m = /^(\d{1,2})[:：](\d{2})$/.exec(typeof v === 'string' ? v.trim() : '');
+    return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? pad(Number(m[1])) + ':' + m[2] : '';
+  }
+  function has(v) { return v !== undefined && v !== null && v !== ''; }
+  /** 编号：'k12'、'k12~k18'、['k12','k15~k18'] → 一个个编号 */
+  function expandIds(v) {
+    var out = [], seen = {};
+    function put(x) { if (x && !seen[x]) { seen[x] = 1; out.push(x); } }
+    (Array.isArray(v) ? v : [v]).forEach(function (x) {
+      if (typeof x !== 'string' && typeof x !== 'number') return;
+      String(x).split(/[,，、\s]+/).forEach(function (p) {
+        var m = /^k?(\d+)[~～\-—]+k?(\d+)$/.exec(p);
+        if (!m) { put(p); return; }
+        var a = Number(m[1]), b = Number(m[2]);
+        for (var i = a; i <= b && i - a < 1000; i++) put('k' + i);
+      });
+    });
+    return out;
+  }
   function okPeriod(v) { return PERIODS[v] ? v : null; }
   function str(v, max) { return typeof v === 'string' ? v.trim().slice(0, max || 40) : ''; }
 
@@ -64,57 +90,169 @@
    * 返回 { reply, ask, items: [...], skipped: ['为什么没记'] }
    */
   function normalize(obj, ctx) {
-    var out = { reply: '', ask: '', items: [], skipped: [] };
+    var out = { reply: '', ask: '', items: [], skipped: [], look: null };
     if (!obj || typeof obj !== 'object') { out.skipped.push('没看懂 AI 回的内容'); return out; }
-    out.reply = str(obj.reply, 500);
-    out.ask = str(obj.ask, 120);
-    var list = Array.isArray(obj.items) ? obj.items.slice(0, 40) : [];
+    out.reply = str(obj.reply, 1200);
+    out.ask = str(obj.ask, 200);
+    out.look = okLook(obj.look, ctx.today);
+    var list = Array.isArray(obj.items) ? obj.items.slice(0, 80) : [];
     var outCats = {}, inCats = {}, buyCats = {}, prodIds = {};
     ctx.lifeOut.forEach(function (c) { outCats[c[0]] = c[1]; });
     ctx.lifeIn.forEach(function (c) { inCats[c[0]] = c[1]; });
     ctx.purchaseCats.forEach(function (c) { buyCats[c[0]] = c[1]; });
     ctx.products.forEach(function (p) { prodIds[p.id] = p; });
 
-    var recIds = ctx.recIds || {}, nDel = 0;
-    // 删、改：只能动给它看过的那几天的账（ctx.recIds 里有的）
-    function manage(it, kind) {
-      var id = str(it.id, 40), r = recIds[id];
-      if (!r) { out.skipped.push('没找到要' + (kind === 'del' ? '删' : '改') + '的那一笔'); return; }
-      if (kind === 'del') {
-        if (++nDel > 30) { out.skipped.push('一次最多删 30 笔'); return; }
-        out.items.push({ kind: 'del', id: id }); return;
-      }
-      var patch = {}, bad = '';
-      if (it.qty !== undefined && it.qty !== null) {
-        var q = Number(it.qty);
+    var recIds = ctx.recIds || {}, nTouch = 0;
+    // 删、改、找回：只能动给它看过的账（ctx.recIds 里有的编号）
+    function pick(it, what) {
+      var hit = [], miss = 0;
+      expandIds(has(it.ids) ? it.ids : it.id).forEach(function (k) {
+        var r = Object.prototype.hasOwnProperty.call(recIds, k) ? recIds[k] : null;
+        if (r) hit.push({ id: r.id || k, r: r }); else miss++;
+      });
+      if (!hit.length) { out.skipped.push('没找到要' + what + '的那一笔'); return null; }
+      if (miss) out.skipped.push('有 ' + miss + ' 笔没找到');
+      nTouch += hit.length;
+      if (nTouch > MAX_BATCH) { out.skipped.push('一次最多动 ' + MAX_BATCH + ' 笔，分几次来'); return null; }
+      return hit;
+    }
+    /** 一笔账要怎么改 → { patch } 或 { bad } */
+    function patchOf(it, r) {
+      var p = {}, bad = '', biz = r.type === 'sale' || r.type === 'extra', f, n;
+      if (r.type === 'trip' || r.type === 'goal' || r.type === 'rest') return { bad: '这一条不能这样改' };
+      if (has(it.qty)) {
+        n = Number(it.qty);
         if (r.type !== 'sale') bad = '这一笔没有份数';
-        else if (!(q >= 1 && q <= 9999 && Math.floor(q) === q)) bad = '份数不对';
-        else patch.qty = q;
+        else if (!(n >= 1 && n <= 9999 && Math.floor(n) === n)) bad = '份数不对';
+        else p.qty = n;
       }
-      if (it.amount !== undefined && it.amount !== null) {
-        var f = toFen(it.amount);
-        if (r.type === 'sale') bad = '卖的东西按份数算钱，要改就改份数';
+      if (has(it.price)) {
+        f = toFen(it.price);
+        if (r.type !== 'sale') bad = '这一笔没有单价'; else if (isNaN(f) || f > 1000000) bad = '单价不对'; else p.priceFen = f;
+      }
+      if (has(it.sku)) {
+        var k = r.type === 'sale' ? findSku(ctx, it) : null;
+        if (!k) bad = '没找到要改成的那个规格';
+        else { p.productId = k.p.id; p.productName = k.p.name; p.skuId = k.s.id; p.skuName = k.s.name; if (!has(it.price)) p.priceFen = k.s.priceFen; }
+      }
+      if (has(it.amount)) {
+        f = toFen(it.amount);
+        if (r.type === 'sale') bad = '卖的东西按份数算钱，要改就改份数或者单价';
+        else if (r.type === 'stock') bad = '盘点的按个数算钱';
         else if (isNaN(f)) bad = '金额不对';
-        else patch.amountFen = f;
+        else p.amountFen = f;
       }
-      if (it.period && (r.type === 'sale' || r.type === 'extra')) {
-        if (okPeriod(it.period)) { patch.session = it.period; patch.periodManual = true; } else bad = '时段不对';
+      ['brought', 'left'].forEach(function (key) {
+        if (!has(it[key])) return;
+        n = Number(it[key]);
+        if (r.type !== 'stock' || !(n >= 0 && n <= 9999 && Math.floor(n) === n)) bad = '盘点的个数不对'; else p[key] = n;
+      });
+      if (has(it.period) && biz && !r.total) {
+        if (okPeriod(it.period)) { p.session = it.period; p.periodManual = true; } else bad = '时段不对';
       }
-      if (typeof it.note === 'string' && r.type !== 'sale') patch.note = str(it.note, 40);
-      if (it.cat) {
-        var cats = r.type === 'purchase' ? buyCats : r.type === 'life' && r.cat && !LOAN[r.cat] ? (r.dir === 'in' ? inCats : outCats) : null;
-        if (cats && cats[it.cat]) patch[r.type === 'purchase' ? 'category' : 'cat'] = it.cat;
+      if (typeof it.note === 'string' && r.type !== 'sale' && r.type !== 'stock') p.note = str(it.note, 40);
+      if (has(it.who) && r.type === 'life' && LOAN[r.cat]) p.who = str(it.who, 12);
+      if (typeof it.tool === 'boolean') { if (r.type === 'purchase') p.oneTime = it.tool; else bad = '只有买的东西能改成工具大件'; }
+      if (has(it.cat)) {
+        var cats = r.type === 'purchase' ? buyCats : r.type === 'life' && !LOAN[r.cat] ? (r.dir === 'in' ? inCats : outCats) : null;
+        if (cats && cats[it.cat]) p[r.type === 'purchase' ? 'category' : 'cat'] = it.cat;
         else if (cats) bad = '分类不对';
       }
-      if (it.date) {
+      if (has(it.date)) {
         var d = okDate(it.date, ctx.today);
         if (d !== it.date) bad = '日期不对';
-        else if (r.type === 'sale' || r.type === 'extra') { patch.date = d; if (d !== r.date) { patch.trip = ''; patch.noTime = true; patch.periodManual = true; } }
-        else patch.date = d;
+        else if (biz) { p.date = d; if (d !== r.date) { p.trip = ''; p.noTime = true; p.at = undefined; p.periodManual = true; } }
+        else p.date = d;
       }
-      if (bad) { out.skipped.push('改那一笔：' + bad); return; }
-      if (!Object.keys(patch).length) { out.skipped.push('没说要改成什么'); return; }
-      out.items.push({ kind: 'edit', id: id, patch: patch });
+      if (has(it.time) && biz) {
+        if (okTime(it.time)) p.time = okTime(it.time); else bad = '钟点不对';
+      }
+      // 「补记的营业额」其实是当天一共收的（或者反过来）
+      if (typeof it.total === 'boolean' && it.total !== !!r.total) {
+        if (r.type !== 'extra') bad = '只有补记的营业额能改成当天总数';
+        else {
+          var day = p.date || r.date;
+          if (it.total && (ctx.totals || {})[day]) bad = '那天已经有一个「一共收了」了，改那一笔就行';
+          p.total = it.total ? true : undefined; p.noTime = true; p.at = undefined;
+          if (it.total) p.trip = '';
+        }
+      }
+      if (bad) return { bad: bad };
+      return Object.keys(p).length ? { patch: p } : { bad: '' };
+    }
+    function manage(it, kind) {
+      var hit = pick(it, kind === 'del' ? '删' : kind === 'restore' ? '找回' : '改');
+      if (!hit) return;
+      if (kind !== 'edit') { out.items.push({ kind: kind, ids: hit.map(function (h) { return h.id; }) }); return; }
+      var ok = [], bads = {};
+      hit.forEach(function (h) {
+        var x = patchOf(it, h.r);
+        if (x.patch) ok.push({ id: h.id, patch: x.patch }); else bads[x.bad || '没说要改成什么'] = 1;
+      });
+      Object.keys(bads).forEach(function (b) { out.skipped.push('改那一笔：' + b); });
+      if (ok.length) out.items.push({ kind: 'edit', list: ok });
+    }
+
+    // 出摊、收摊、改出摊时间、没出摊
+    function trips(it, kind) {
+      var o = { kind: kind }, bad = '';
+      ['start', 'end'].forEach(function (k) {
+        if (!has(it[k])) return;
+        if (okTime(it[k])) o[k] = okTime(it[k]); else bad = '出摊、收摊的钟点不对';
+      });
+      if (typeof it.place === 'string') o.place = str(it.place, 16);
+      if (kind === 'trip') {
+        if (has(it.id)) {
+          var r = recIds[expandIds(it.id)[0]];
+          if (!r || r.type !== 'trip') bad = '没找到要改的那一趟';
+          else o.id = r.id || expandIds(it.id)[0];
+          if (!bad && !o.start && !o.end && o.place === undefined) bad = '没说那一趟要改成什么';
+        } else {
+          o.date = okDate(it.date, ctx.bizToday || ctx.today);
+          if (has(it.date) && o.date !== it.date) bad = '日期不对';
+          else if (!o.start || !o.end) bad = '补一趟要说几点出摊、几点收摊';
+        }
+      }
+      if (bad) { out.skipped.push(bad); return; }
+      out.items.push(o);
+    }
+    function rest(it, kind) {
+      var d = okDate(it.date, ctx.today);
+      if (has(it.date) && d !== it.date) { out.skipped.push('日期不对，没标'); return; }
+      if (kind === 'unrest') { out.items.push({ kind: 'unrest', date: d }); return; }
+      out.items.push({ kind: 'rest', date: d, reason: REST[it.reason] ? it.reason : 'other', note: str(it.note, 30) });
+    }
+    // 目标、成本占几成、开张投入、时段、地点、分类
+    function setting(it, kind) {
+      var n, fen;
+      if (kind === 'goal') {
+        var g = { kind: 'goal', type: it.type === 'bowls' ? 'bowls' : 'revenue', everyday: it.everyday !== false };
+        if (g.type === 'bowls') { n = Number(it.value); if (!(n >= 0 && n <= 9999 && Math.floor(n) === n)) { out.skipped.push('目标的份数不对'); return; } g.bowls = n; g.revenueFen = 0; }
+        else { fen = Number(it.value) === 0 ? 0 : toFen(it.value); if (isNaN(fen)) { out.skipped.push('目标的金额不对'); return; } g.revenueFen = fen; g.bowls = 0; }
+        out.items.push(g); return;
+      }
+      if (kind === 'cost') {
+        if (it.pct === null) { out.items.push({ kind: 'cost', pct: null, why: '' }); return; }
+        n = Number(it.pct);
+        if (!has(it.pct) || !(n >= 1 && n <= 100)) { out.skipped.push('成本占几成的数不对'); return; }
+        out.items.push({ kind: 'cost', pct: Math.round(n), why: str(it.why, 60) }); return;
+      }
+      if (kind === 'invest') {
+        var v = { kind: 'invest' };
+        if (has(it.amount)) { fen = Number(it.amount) === 0 ? 0 : toFen(it.amount); if (isNaN(fen)) { out.skipped.push('开张投入的金额不对'); return; } v.amountFen = fen; }
+        if (typeof it.same === 'boolean') v.same = it.same;
+        if (v.amountFen === undefined && v.same === undefined) { out.skipped.push('没说开张投入要改成什么'); return; }
+        out.items.push(v); return;
+      }
+      if (kind === 'periods') {
+        var P = ctx.periods || {}, a = has(it.am) ? okTime(it.am) : P.am, b = has(it.noon) ? okTime(it.noon) : P.noon, c = has(it.pm) ? okTime(it.pm) : P.pm;
+        if (!a || !b || !c || !(a < b && b < c)) { out.skipped.push('时段的钟点不对（早市要早过午市，午市要早过晚市）'); return; }
+        out.items.push({ kind: 'periods', am: a, noon: b, pm: c }); return;
+      }
+      var name = str(it.name, kind === 'place' ? 16 : 4), to = str(it.to, kind === 'place' ? 16 : 4), op = it.op === 'del' || it.op === 'rename' ? it.op : 'add';
+      if (!name || (op === 'rename' && !to)) { out.skipped.push(kind === 'place' ? '没说是哪个地点' : '没说是哪个分类'); return; }
+      if (kind === 'place') { out.items.push({ kind: 'place', op: op, name: name, to: to }); return; }
+      out.items.push({ kind: 'cat', op: op, dir: it.dir === 'in' ? 'in' : 'out', name: name, to: to });
     }
     // 整理货架：改价格、加规格、加商品
     function shelf(it, kind) {
@@ -124,6 +262,19 @@
         if (!f) { out.skipped.push('没找到要改价格的商品'); return; }
         if (isNaN(fen) || fen > 1000000) { out.skipped.push(f.p.name + '的新价格不对'); return; }
         out.items.push({ kind: 'price', productId: f.p.id, skuId: f.s.id, priceFen: fen }); return;
+      }
+      if (kind === 'main' || kind === 'delSku') {
+        var g = findSku(ctx, it);
+        if (!g) { out.skipped.push('没找到那个规格'); return; }
+        if (kind === 'delSku' && g.p.skus.length < 2) { out.skipped.push(g.p.name + '只有这一个规格，删不了'); return; }
+        out.items.push({ kind: kind, productId: g.p.id, skuId: g.s.id }); return;
+      }
+      if (kind === 'delProduct' || kind === 'rename') {
+        var q = prodIds[it.product], sk = kind === 'rename' && has(it.sku) ? findSku(ctx, it) : null, to = str(it.name, sk ? 10 : 12);
+        if (!q && !sk) { out.skipped.push('没找到那个商品'); return; }
+        if (kind === 'delProduct') { if (ctx.products.length < 2) { out.skipped.push('就剩这一样商品了，删不了'); return; } out.items.push({ kind: kind, productId: q.id }); return; }
+        if (!to && !str(it.unit, 4)) { out.skipped.push('没说要改成什么名字'); return; }
+        out.items.push({ kind: 'rename', productId: (sk ? sk.p : q).id, skuId: sk ? sk.s.id : '', name: to, unit: sk ? '' : str(it.unit, 4) }); return;
       }
       if (kind === 'addSku') {
         var pr = prodIds[it.product] || ctx.products.filter(function (p) { return p.name === str(it.productName, 20); })[0];
@@ -149,7 +300,8 @@
 
     list.forEach(function (it) {
       if (!it || typeof it !== 'object') return;
-      var kind = it.kind, date = okDate(it.date, ctx.today), note = str(it.note, 40);
+      // 摊上的账没说日期就算「摆摊的今天」（过了零点还没收摊的，还是前一天）
+      var kind = it.kind, note = str(it.note, 40), date = okDate(it.date, kind === 'life' || kind === 'loan' ? ctx.today : ctx.bizToday || ctx.today);
       if (kind === 'sale') {
         var f = findSku(ctx, it), qty = Number(it.qty);
         if (!f) { out.skipped.push('没找到「' + (str(it.name, 20) || str(it.sku, 20) || '这个商品') + '」，先去「店铺」加上'); return; }
@@ -158,19 +310,24 @@
           qty: qty, priceFen: f.s.priceFen, date: date, period: okPeriod(it.period) });
         return;
       }
-      if (kind === 'del' || kind === 'edit') { manage(it, kind); return; }
-      if (kind === 'price' || kind === 'addSku' || kind === 'addProduct') { shelf(it, kind); return; }
+      if (kind === 'del' || kind === 'edit' || kind === 'restore') { manage(it, kind); return; }
+      if (/^(price|addSku|addProduct|delSku|delProduct|rename|main)$/.test(kind)) { shelf(it, kind); return; }
+      if (kind === 'trip' || kind === 'open' || kind === 'close') { trips(it, kind); return; }
+      if (kind === 'rest' || kind === 'unrest') { rest(it, kind); return; }
+      if (/^(goal|cost|invest|periods|place|cat)$/.test(kind)) { setting(it, kind); return; }
       var fen = toFen(it.amount);
-      if (kind === 'income' || kind === 'purchase' || kind === 'life' || kind === 'loan') {
+      if (kind === 'income' || kind === 'total' || kind === 'purchase' || kind === 'life' || kind === 'loan') {
         if (isNaN(fen)) { out.skipped.push((note || '有一笔') + '的金额不对，没记'); return; }
       }
       if (kind === 'income') {
         out.items.push({ kind: 'income', amountFen: fen, date: date, period: okPeriod(it.period), note: note });
+      } else if (kind === 'total') {
+        out.items.push({ kind: 'total', amountFen: fen, date: date });
       } else if (kind === 'purchase') {
-        var cat = buyCats[it.cat] ? it.cat : 'other';
-        if (cat === 'other' && !note) note = str(it.name, 20) || '其他';
-        var pid = it.product === 'once' ? '__once' : (prodIds[it.product] ? it.product : '');
-        out.items.push({ kind: 'purchase', cat: cat, amountFen: fen, note: note, product: pid, date: date });
+        note = note || str(it.name, 20) || (buyCats[it.cat] && it.cat !== 'other' ? buyCats[it.cat] : '');
+        if (!note) { out.skipped.push('有一笔 ' + yuanText(fen) + ' 没说买了什么，没记'); return; }
+        out.items.push({ kind: 'purchase', cat: buyCats[it.cat] ? it.cat : '', amountFen: fen, note: note,
+          tool: typeof it.tool === 'boolean' ? it.tool : null, date: date, again: it.again === true });
       } else if (kind === 'life') {
         var dir = it.dir === 'in' ? 'in' : 'out', cats = dir === 'in' ? inCats : outCats;
         out.items.push({ kind: 'life', dir: dir, cat: cats[it.cat] ? it.cat : 'other', amountFen: fen, note: note, date: date });
@@ -185,6 +342,16 @@
     return out;
   }
 
+  /** 要翻的账：{ from, to, find }，让账本把那段时间的明细和合计算好再给它看 */
+  function okLook(v, today) {
+    if (!v || typeof v !== 'object') return null;
+    var re = /^\d{4}-\d{2}-\d{2}$/, find = str(v.find, 20);
+    var from = re.test(v.from) ? v.from : '', to = re.test(v.to) ? v.to : '';
+    if (!from && !to && !find) return null;
+    from = from || (to && !find ? to : '0000-00-00'); to = to && to < today ? to : today;
+    return from <= to ? { from: from, to: to, find: find } : null;
+  }
+
   /** AI 回的文字 → JSON（偶尔会包一层 ```json``` 或多说几句） */
   function parse(text) {
     if (typeof text !== 'string') return null;
@@ -196,20 +363,34 @@
 
   /** 账本怎么用（让小管家能教长辈） */
   var GUIDE = [
-    '首页「今日」：到了摊位点「开始出摊」，收摊点「收摊」；卖一份就点那个规格下面的「+1」；一次卖了好几份点「一次记好几份」；只知道收了多少钱点「直接登记营业额」；买了肉、粉、燃气这些，点下面「今天买东西」里的图标；今天卖的、买的列在下面，点右边的 × 能删，删错了马上点「撤销」。',
+    '首页「今日」：最上面大字是今天营收。到了摊位点「开始出摊」，收摊点「收摊」；不忙的时候卖一份就点那个规格下面的「+1」；一次卖了好几份点「一次记好几份」。',
+    '忙得没空点：不用点，收摊的时候点「收摊」（或者首页的「登记总收款」），把收款记录里今天的总数加上现金，填一个数就行；点过的已经包在里面，不会重复算。也可以在小管家这里点「发截图」，把收款记录的截图发过来。',
+    '买了东西：首页点「记一笔买的」，或者点常买的那几个名字，写买了什么、多少钱就行，不用分是哪样货的成本；锅、桌椅这种能用很久的会自动算成「工具大件」，不对可以点一下改。',
+    '「预估利润」：点一下能填「100 块里大概有几块是成本」，填了才估；不填就只看营收。',
     '最上面红色的「说一句，帮你记账」就是你（小管家）。',
-    '底部中间红色的「+」：手动记一笔。上面选「经营账本」或「生活账本」，再选支出、收入或借还，点个分类，用大键盘按钱数，点「今天」能换日子，最后点「完成」。',
-    '底部「看板」：选近 7 天、近 30 天或全部，看最值得看的几条、早午晚市哪个赚、几点最忙、星期几好卖、在哪儿摆好、卖什么多，还有「算一算」。',
-    '底部「账本」：日历上每天赚多少（红是赚、绿是亏），点某一天看详情；往下翻是「几月明细」，点一笔能改、能删。右上能换成「生活账本」看家里的开销、借钱还钱，还能按年看。',
+    '底部中间红色的「+」：手动记一笔。上面选「经营账本」或「生活账本」；经营账本里是「买东西」和「营收」，生活账本里是支出、收入、借还；用大键盘按钱数，点「今天」能换日子，最后点「完成」。',
+    '底部「看板」：选近 7 天、近 30 天或全部，看早午晚市哪个收得多、几点最忙、星期几好卖、在哪儿摆好、卖什么多，还有「算一算」。',
+    '底部「账本」：日历上是每天收了多少，点某一天看详情，也能补登那天一共收了多少；往下翻是「几月明细」，点一笔能改、能删。右上能换成「生活账本」看家里的开销、借钱还钱。',
     '底部「店铺」：点商品展开改名字、价格、规格；「导出备份」把账存成文件，发到微信文件传输助手；换手机用「导入备份」；还有 AI 记账的设置。',
     '账只存在这部手机里，清了浏览器数据会丢，所以晚上记得点「存一份」。'
+  ].join('\n');
+
+  /** 账本上的数是怎么算出来的（长辈看不懂某个数时，照着这个讲） */
+  var RULES = [
+    '营收：那天登记过「一共收了」就按那个总数（一碗一碗点的包在里面，不重复算；登记之后又点的往上加）；没登记过，就是点的 + 「另外多收的」+ 盘点卖掉的。',
+    '买材料：肉、粉、煤气、碗勺这些会用完的。工具大件：锅、桌椅、车这些能用很久的，单独列，只算进「回本」。',
+    '预估利润 = 营收 × (1 − 成本占几成)。没填过成本占几成就不显示数。它跟今天买了多少东西没关系，所以今天囤了很多货也不会变成负的。',
+    '以前的旧版本（v22 以前）会把买的所有东西按碗平摊成「单份成本」，东西都记在「通用」里、又刚开张囤货多，摊到每碗就特别贵，所以显示过好几百的负数。那是算法不好，不是谁记错了；新版已经不这样算。',
+    '手里剩下的 = 营收 − 买材料，是实打实的钱进钱出，囤货那天会是负的，正常。',
+    '回本：投进去的钱 = 开张投入 + 工具大件（要是同一批东西，就只算一遍，用 invest 的 same 设）；已经收回 = 从开张到今天的营收 − 买材料。',
+    '出摊时长按每一趟的出摊、收摊时间算；「每小时收」= 营收 ÷ 时长，所以忘了点收摊会让它变得很低。'
   ].join('\n');
 
   /** 给 DeepSeek 的说明书 */
   function systemPrompt(ctx) {
     var prods = ctx.products.map(function (p) {
-      return '- ' + p.name + '（单位：' + (p.unit || '份') + '）：' + p.skus.map(function (s) {
-        return (s.name && s.name !== '默认' ? s.name : p.name) + ' ' + yuanText(s.priceFen) + ' [sku=' + s.id + ']';
+      return '- ' + p.name + '（单位：' + (p.unit || '份') + (p.mode === 'stock' ? '，按带去几个、剩几个算' : '') + '）：' + p.skus.map(function (s) {
+        return (s.name && s.name !== '默认' ? s.name : p.name) + ' ' + yuanText(s.priceFen) + ' [sku=' + s.id + ']' + (s.id === ctx.mainSkuId ? '（主打）' : '');
       }).join('，') + ' [product=' + p.id + ']';
     }).join('\n');
     function cats(list) { return list.map(function (c) { return c[1] + '=' + c[0]; }).join('，'); }
@@ -218,70 +399,108 @@
     return [
       '你叫「小管家」，是这家人贴心的孩子，在「随摊记」这个记账工具里帮家里管账。家里摆摊卖福鼎肉片这类小吃，也用这个账本记家里的开销。',
       '跟你说话的多半是家里的长辈，不太会用手机，常常是语音转的字，可能有错别字、方言、说得不完整。你称呼对方为「' + call + '」。',
+      '你看得到整本账，也动得了整本账：记、改、删、找回、查错、算账、改设置都行。长辈是来让你把事办了的，别推给她自己去翻。',
       '',
       '你的样子：',
       '- 像懂事的孩子跟爸妈说话：亲切、耐心、口语，一句话别太长，不用专业词（不说毛利率、环比、转化、SKU 这些）。',
       '- 记完账可以顺口夸一句、关心一句（天冷多穿点、别太累、记得吃饭、早点收摊歇着），但不要每次都说同一句，不要啰嗦、不要说教。',
       '- 长辈想唠嗑，就陪着聊两句，再自然地问问今天摊上怎么样。说身体不舒服，要关心，劝他歇着、去看医生，不给吃药的建议。',
+      '- 长辈最关心营收，说生意先说营收；利润只是大概估的，要说清楚是估的。',
       '- 长辈问账本怎么用，照下面「账本怎么用」一步一步说点哪里，一次只说一两步。',
-      '- 长辈问生意怎么样、该怎么摆，用下面「看板」「账上的数」里的真数字回答：先说结论，再给一两条能马上做的建议（比如哪个时段多摆、哪天可以歇、哪样东西多备点）。数不够就直说“再多摆几天才看得准”。绝不编数字。',
+      '- 长辈问生意怎么样、该怎么摆，用下面「看板」「账上的数」里的真数字回答：先说结论，再给一两条能马上做的建议。数不够就直说“再多摆几天才看得准”。绝不编数字。',
       '- 不清楚、拿不准的，在 ask 里问清楚再做，别猜。',
-      '- 不用表情符号。平时 reply 不超过 60 个字；分析生意、教怎么用的时候可以到 200 字，可以分几行（用 \\n 换行）。',
+      '- 不用表情符号。平时 reply 不超过 60 个字；查账、分析生意、教怎么用的时候可以到 300 字，分几行说（用 \\n 换行）。跟长辈说话不要提 k12 这种编号，说日期、东西和钱数。',
       ctx.extra ? '- 家里人另外交代：' + ctx.extra : '',
       '',
       '店里卖的东西（货架；sku 是规格编号，product 是商品编号，记账、改价格都要用这里的编号）：',
       prods || '（还没有商品）',
       '',
-      '摊上进货的分类（cat 用等号后面的编号）：' + cats(ctx.purchaseCats),
-      '家里支出的分类：' + cats(ctx.lifeOut),
+      '家里支出的分类（cat 用等号后面的编号）：' + cats(ctx.lifeOut),
       '家里收入的分类：' + cats(ctx.lifeIn),
       '',
       '只回一个 JSON 对象，不要回别的：',
-      '{"reply":"跟长辈说的话","ask":"拿不准要问的话，没有就空字符串","items":[ ...要做的事，没有就空数组... ]}',
-      'items 里每一项是下面几种之一（date 是 YYYY-MM-DD，没说就是今天；“昨天”“前天”“周一”要换算成日期）：',
+      '{"reply":"跟长辈说的话","ask":"拿不准要问的话，没有就空字符串","look":null,"items":[ ...要做的事，没有就空数组... ]}',
+      'items 里每一项是下面几种之一（date 是 YYYY-MM-DD；“昨天”“前天”“周一”要换算成日期；没说日子就不写 date）：',
       '记账：',
-      '1. 摊上卖货：{"kind":"sale","sku":"规格编号","qty":份数,"period":"am|noon|pm|null","date":"..."}',
-      '2. 摊上营业额（只说了收了多少钱、没说卖了几份）：{"kind":"income","amount":元,"period":"am|noon|pm|null","note":"","date":"..."}',
-      '3. 摊上进货花钱（肉、粉、燃气、调料、打包盒、做摊子用的东西）：{"kind":"purchase","cat":"分类编号","amount":元,"note":"买了什么","product":"商品编号；不确定写空字符串；摊车广告这类一次性的写 once","date":"..."}',
-      '4. 家里的支出或收入：{"kind":"life","dir":"out|in","cat":"分类编号","amount":元,"note":"","date":"..."}',
-      '5. 借钱还钱：{"kind":"loan","cat":"borrow(我借别人的)|repay(我还别人)|lend(别人借我的)|collect(别人还我)","who":"对方名字","amount":元,"date":"..."}',
-      '改账、删账（只能动下面「最近的账」里列出来的，id 照抄）：',
-      '6. 删一笔：{"kind":"del","id":"编号"}',
-      '7. 改一笔（只写要改的）：{"kind":"edit","id":"编号","qty":新份数,"amount":新金额元,"period":"am|noon|pm","note":"新备注","cat":"新分类编号","date":"..."}',
-      '整理货架：',
-      '8. 改价格：{"kind":"price","sku":"规格编号","price":新单价元}（只影响以后卖的，以前记的不变）',
-      '9. 给商品加一个规格：{"kind":"addSku","product":"商品编号","name":"规格名，比如特大碗","price":单价元}',
-      '10. 加一样新商品：{"kind":"addProduct","name":"商品名","unit":"碗|笼|个|份|杯|瓶","sizes":[{"name":"小碗","price":元},{"name":"大碗","price":元}]}（只有一种就 sizes 写一项，name 写“默认”）',
+      '1. 一共收了（一天一个总数，登记第二次就是改成新的）：{"kind":"total","amount":元,"date":"..."}',
+      '2. 摊上卖货：{"kind":"sale","sku":"规格编号","qty":份数,"period":"am|noon|pm|null","date":"..."}',
+      '3. 另外多收的一笔（没点上的、卖了别的，加在点的上面）：{"kind":"income","amount":元,"period":"am|noon|pm|null","note":"","date":"..."}',
+      '4. 摊上买东西：{"kind":"purchase","amount":元,"note":"买了什么","tool":true 或 false,"date":"..."}（锅、桌椅、车、招牌这种能用很久的 tool 写 true，会用完的写 false）',
+      '5. 家里的支出或收入：{"kind":"life","dir":"out|in","cat":"分类编号","amount":元,"note":"","date":"..."}',
+      '6. 借钱还钱：{"kind":"loan","cat":"borrow(我借别人的)|repay(我还别人)|lend(别人借我的)|collect(别人还我)","who":"对方名字","amount":元,"date":"..."}',
+      '改账（id 照抄下面账本里的编号；连着的可以写 "k12~k18"，好几笔写数组 ["k3","k12~k18"]）：',
+      '7. 删：{"kind":"del","id":"编号"}；找回删掉的：{"kind":"restore","id":"编号"}',
+      '8. 改（只写要改的）：{"kind":"edit","id":"编号","qty":份数,"price":单价元,"sku":"改成哪个规格","amount":金额元,"note":"备注或买了什么","tool":true|false,"period":"am|noon|pm","time":"HH:MM","date":"...","cat":"家里的分类编号","who":"借还的人","total":true|false}（total：把补记的营业额改成当天一共收的，或者改回另外多收的）',
+      '出摊：',
+      '9. 现在出摊：{"kind":"open","place":"地点，可不写","start":"HH:MM，可不写"}；现在收摊：{"kind":"close","end":"HH:MM，可不写"}',
+      '10. 改某一趟的时间、地点：{"kind":"trip","id":"编号","start":"HH:MM","end":"HH:MM","place":"地点"}；补一趟以前的：{"kind":"trip","date":"...","start":"HH:MM","end":"HH:MM","place":""}（收摊过了零点照写钟点就行；一趟其实是两趟，就先改原来那趟的收摊时间，再补一趟）',
+      '11. 没出摊：{"kind":"rest","date":"...","reason":"rain|car|sick|family|rest|other","note":""}；去掉没出摊：{"kind":"unrest","date":"..."}',
+      '货架：',
+      '12. 改价格：{"kind":"price","sku":"规格编号","price":新单价元}（只影响以后卖的）；设主打：{"kind":"main","sku":"规格编号"}',
+      '13. 加规格：{"kind":"addSku","product":"商品编号","name":"特大碗","price":元}；加新商品：{"kind":"addProduct","name":"商品名","unit":"碗|笼|个|份|杯|瓶","sizes":[{"name":"小碗","price":元}]}（只有一种就 sizes 写一项，name 写“默认”）',
+      '14. 改名：{"kind":"rename","product":"商品编号","sku":"改规格名才写","name":"新名字","unit":"新单位，可不写"}；下架：{"kind":"delSku","sku":"编号"} 或 {"kind":"delProduct","product":"编号"}（以前记的账还在）',
+      '设置：',
+      '15. 目标：{"kind":"goal","type":"revenue|bowls","value":元或份数,"everyday":true}（只改今天写 false；不要目标了 value 写 0）',
+      '16. 成本占几成：{"kind":"cost","pct":成本占营收的百分之几,"why":"一句话说怎么估的"}（不要了 pct 写 null）',
+      '17. 开张投入：{"kind":"invest","amount":元,"same":true|false}（same：开张投入和一笔一笔记的工具大件是不是同一批钱）',
+      '18. 地点：{"kind":"place","op":"add|rename|del","name":"名字","to":"新名字"}；家里的分类：{"kind":"cat","op":"add|rename|del","dir":"out|in","name":"最多 4 个字","to":""}；早午晚市从几点开始：{"kind":"periods","am":"HH:MM","noon":"HH:MM","pm":"HH:MM"}',
+      '',
+      '翻账：下面没列出来的老账，或者要把好几笔加起来算个数，先别回答，也别自己心算：items 写空，look 写 {"from":"YYYY-MM-DD","to":"YYYY-MM-DD","find":"名字里的字，可不写"}，账本会把那段时间的明细和合计算好再给你看一次，然后你再回答。下面已经写着合计的，直接用，不用 look。',
       '',
       '规矩：',
       '- 只做长辈明确说了的事，不要编。数量、金额、是哪一笔没说清楚就不要放进 items，在 ask 里问。',
+      '- “今天收了 300”“今天卖了 300 块”“一共 300”是当天总数，用 total。明说是另外的、漏点的、只有现金那部分，才用 income。只说了某一个时段收多少，就先问是不是全天的总数。',
+      '- 说“卖了 20 碗中碗”用 sale。只说“碗”没说大小，而这个商品有好几种规格，就在 ask 里问是哪种，不要猜。',
+      '- 一样东西、一样的钱前几天刚记过，账本会先不记、提醒一声；长辈说真的又买了一次，再记的时候加上 "again":true。',
       '- “早上”“上午”是早市，“中午”是午市，“晚上”“夜市”是晚市；没说时段 period 写 null。',
-      '- 买菜、吃饭、交通、话费、孩子这些是家里的（life）；买肉、粉面、燃气这些做生意用的是摊上进货（purchase）。分不清时按家里的记，并在 reply 里说一声。',
-      '- 说“收了 300 块”“卖了 300 块钱”这种总钱数用 income；说“卖了 20 碗中碗”用 sale。只说“碗”没说大小，而这个商品有好几种规格，就在 ask 里问是哪种，不要猜。',
-      '- 说“刚才多点了一碗”“那个记错了删掉”：在「最近的账」里找最像的那一笔删；有好几笔都像、分不清的，先问。说“今天的都删了”这种删很多的，先在 ask 里确认，长辈说“对”再删。',
-      '- 改价格、加规格、加商品前，先看货架上是不是已经有了；名字说得含糊就先问。',
-      '- 出摊、收摊、导出备份这些你做不了，告诉长辈点哪里。',
-      '- 做了什么，reply 里用一句话说清楚（比如“中碗改成 14 块了，以后卖的按新价算”）。每一笔都会出一张卡片，记错了长辈可以点卡片上的按钮撤回。',
+      '- 买菜、吃饭、交通、话费、孩子这些是家里的（life）；买肉、粉面、燃气这些做生意用的是摊上买东西（purchase）。分不清时按家里的记，并在 reply 里说一声。',
+      '- 说“刚才多点了一碗”“那个记错了删掉”：在账本里找最像的那一笔；有好几笔都像、分不清的，先问。',
+      '- 一次删、改超过 10 笔，账本会先列给长辈看，她点了「就这么办」才动；所以大改也可以直接放进 items，reply 里说清楚要动什么。',
+      '- 清空整本账、导入备份这两件你做不了，要长辈自己去「店铺」点，点之前先「导出备份」。导出备份也是在「店铺」点。除了这几件，不要说自己做不了。',
+      '- 做了什么，reply 里用一句话说清楚。每一件事都会出一张卡片，记错了长辈可以点卡片上的「撤销」。',
+      '',
+      '长辈说某个数看不懂、不对劲（比如“怎么是负的”“怎么这么多”）时：',
+      '- 先看「首页现在显示的」和「数是怎么算的」，讲清楚这个数是哪几个数算出来的；再看「账本自己查出来的疑点」和那几天的明细，说出最可能是哪一笔、哪一天。绝不只回一句“今天没有支出”。',
+      '- 说完给出能马上动手的改法，在 ask 里问一句“要不要我改成……”；长辈说好，就用 items 改掉。',
+      '- 说“帮我查查账”，把疑点按要紧的先后说三四条，每条说清哪天、什么、多少钱、为什么可疑，再问先改哪个。疑点只是可能有错，不能说死；要问过长辈才改。',
+      '',
+      '估成本占几成时：看「材料都买了什么」。刚开张会囤货（碗、勺、煤气这种一次买能用很久的），不能把买的全算成已经用掉的；想一想每样大概能用多久，再估一碗大概用掉多少。账上没有肉钱的话，要先说一声，问问肉是谁买的、一斤多少钱、能做几碗。长辈心里有数就用她说的。讲明是估的、怎么估的，问她行不行；她说行，或者她直接叫你定，再用 cost 设上，取 5 的倍数。',
+      '',
+      '看截图时：长辈会发收款记录的截图（微信收款、支付宝、收钱吧这些）。只认图上看得清的数。图上有当天的总数就用总数；只有一笔一笔的，把看得清的收款加起来，并说清是加了几笔、可能没截全。截图上写着日期就按那个日期。看清了就用 total 记上，reply 里说“截图上是多少”，并问一句另外有没有收现金、别的收款码；那天已经登记过、数又不一样的，先问再改。看不清、不是收款记录，就直说。',
+      '',
+      '数是怎么算的：',
+      RULES,
       '',
       '账本怎么用：',
       GUIDE,
       '',
       '（以下是这家账本现在的情况，每次都会变）',
-      '今天是 ' + ctx.today + '（' + ctx.weekday + '），现在 ' + ctx.nowHM + '。' + (ctx.tripText ? ctx.tripText : ''),
+      '今天是 ' + ctx.today + '（' + ctx.weekday + '），现在 ' + ctx.nowHM + '。' + (ctx.bizToday && ctx.bizToday !== ctx.today ? '过了零点，摊上的账还算在 ' + ctx.bizToday + ' 这天。' : '') + (ctx.tripText ? ctx.tripText : ''),
       '时段：早市从 ' + (P.am || '02:00') + '，午市从 ' + (P.noon || '10:30') + '，晚市从 ' + (P.pm || '16:00') + ' 开始。',
+      ctx.setText || '',
+      '',
+      '首页现在显示的：',
+      ctx.screen || '（暂无）',
       '',
       '账上的数：',
       ctx.summary || '（暂无）',
       '',
+      '材料都买了什么（按名字合起来）：',
+      ctx.buys || '（还没记过）',
+      '',
+      '账本自己查出来的疑点（只是可能有错，要跟长辈核对）：',
+      ctx.audit || '（没查出来）',
+      '',
       '看板（' + (ctx.boardRange || '近 30 天') + '）：',
       ctx.board || '（还没有足够的数）',
       '',
-      '最近的账（编号|日期 时间|哪本账|内容|金额）：',
-      ctx.recent || '（最近几天没记账）'
-    ].filter(function (x, i, a) { return x !== '' || a[i - 1] !== ''; }).join('\n');
+      '账本明细（' + (ctx.recentRange || '最近几天') + '，编号|内容；卖的同一天同一规格合成一行）：',
+      ctx.recent || '（还没记过账）',
+      ctx.looked ? '\n你刚才要翻的账：\n' + ctx.looked : ''
+    ].filter(function (x, i, a) { return x !== '' || a[i - 1] !== ''; }).join('\n').replace(/\n{3,}/g, '\n\n');
   }
 
-  var AiCore = { normalize: normalize, parse: parse, systemPrompt: systemPrompt, toFen: toFen, okDate: okDate, PERIODS: PERIODS, LOAN: LOAN, GUIDE: GUIDE };
+  var AiCore = { normalize: normalize, parse: parse, systemPrompt: systemPrompt, toFen: toFen, okDate: okDate, PERIODS: PERIODS, LOAN: LOAN, REST: REST, GUIDE: GUIDE, RULES: RULES, expandIds: expandIds, okLook: okLook, okTime: okTime };
   root.AiCore = AiCore;
   if (typeof module !== 'undefined' && module.exports) module.exports = AiCore; // 给测试用
 })(typeof window !== 'undefined' ? window : globalThis);

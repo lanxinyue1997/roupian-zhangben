@@ -39,8 +39,11 @@
   function current() { var t = C.openTrip(recs()); return t && !isStale(t) ? t : null; }
   /** 忘了收摊的那一趟 */
   function stale() { var t = C.openTrip(recs()); return t && isStale(t) ? t : null; }
-  /** 今日页算的是哪一天：正在出摊就算出摊那天（晚市摆过零点也还是当天的账），否则就是今天 */
-  function bizDate() { var t = current(); return t ? t.date : C.localDate(now()); }
+  /**
+   * 今日页算的是哪一天：正在出摊就算出摊那天（晚市摆过零点也还是当天的账）；
+   * 收了摊、过了零点才坐下来记账的，到早市开始之前也还算前一天。
+   */
+  function bizDate() { var t = current(); return t ? t.date : C.bizDateAt(recs(), now(), st().periods); }
   function tripNo(t) {
     var list = C.tripsOn(recs(), t.date);
     for (var i = 0; i < list.length; i++) if (list[i].id === t.id) return i + 1;
@@ -167,7 +170,7 @@
   function stockInfo(x, o) {
     return Object.assign({
       skuId: x.sku.id, productId: x.product.id, productName: x.product.name, skuName: x.sku.name,
-      priceFen: x.sku.priceFen, costFen: A().costInfo().bySku[x.sku.id] || 0
+      priceFen: x.sku.priceFen
     }, o);
   }
 
@@ -181,19 +184,19 @@
     return t;
   }
 
+  var LATE = 2 * 3600000;
   /**
    * 找到这一笔属于哪一趟。
-   * kind = 'tap'（点 +1）：没在出摊就自动开始一趟（不拦着她）。
-   * 其他（一次记好几份、直接登记营业额）：今天收过摊了就算进最近的那趟；今天还没出过摊才自动开始。
+   * kind = 'tap'（点 +1）：没在出摊就自动开始一趟（不拦着她）；可要是刚收摊不到 2 小时、或者收摊后过了零点，
+   *   多半是回来补点的，就算进刚才那一趟（late），真的又出摊了再点提示条上的「又出摊了」。
+   * 其他（一次记好几份、另外多收的一笔）：今天收过摊了就算进最近的那趟；今天还没出过摊才自动开始。
    */
   function ensureTrip(kind) {
     var t = current();
     if (t) return { trip: t };
-    var closed = closeStale();
-    if (kind !== 'tap') {
-      var list = C.tripsOn(recs(), C.localDate(now()));
-      if (list.length) return { trip: C.tripAt(list, now(), now()), closedStale: closed };
-    }
+    var closed = closeStale(), d = bizDate(), list = C.tripsOn(recs(), d), last = list[list.length - 1];
+    if (list.length && kind !== 'tap') return { trip: C.tripAt(list, now(), now()), closedStale: closed };
+    if (last && !closed && last.endTs && (d !== C.localDate(now()) || now() - last.endTs < LATE)) return { trip: last, late: true };
     t = startTrip({ startTs: now(), placeId: lastPlaceId(), auto: true });
     return { trip: t, auto: true, closedStale: closed };
   }
@@ -221,15 +224,35 @@
       return { fields: { date: d2, session: C.periodOf(at, P), at: at, trip: tt ? tt.id : '' } };
     }
     var r = ensureTrip(kind), ts = now();
+    // 收摊以后补点的：算在刚才那一趟、收摊时的那个时段，不写钟点（免得「几点最忙」不准）
+    if (r.late) {
+      return { fields: { date: r.trip.date, session: C.periodOf(r.trip.endTs - 1, P), trip: r.trip.id, noTime: true }, late: true, trip: r.trip };
+    }
     return {
       fields: { date: r.trip ? r.trip.date : C.localDate(ts), session: C.periodOf(ts, P), trip: r.trip ? r.trip.id : '' },
       auto: !!r.auto, trip: r.trip, closedStale: r.closedStale
     };
   }
 
+  /** 给某一天另外多收的一笔（没有钟点）：算进那天最后一趟、收摊时的时段；没出过摊的日子算晚市 */
+  function tripFields(date) {
+    var list = C.tripsOn(recs(), date), t = list[list.length - 1];
+    return { session: t ? C.periodOf(t.endTs ? t.endTs - 1 : now(), st().periods) : 'pm', trip: t ? t.id : '' };
+  }
+
   /** 自动开始出摊后的提示（带「改时间」按钮） */
   function autoToast(trip, prefix) {
     A().toast((prefix ? prefix + '，' : '') + '已自动开始出摊，可以改时间', 5000, { label: '改时间', fn: function () { editTrip(trip.id); } });
+  }
+
+  /** 收摊后补点的提示：算进刚才那一趟了；其实是又出摊了，就新开一趟、把这一份挪过去 */
+  function lateToast(id, prefix) {
+    A().toast(prefix + '，算进刚收摊的那一趟', 5000, { label: '又出摊了', fn: function () {
+      var r = byId(id); if (!r) return;
+      var ts = r.ts || now(), t = startTrip({ startTs: ts, placeId: lastPlaceId(), auto: true });
+      S.update(id, { trip: t.id, date: t.date, session: C.periodOf(ts, st().periods), noTime: undefined });
+      A().refresh(); A().toast('好的，又开始了一趟');
+    } });
   }
 
   // ---------- 补记时选“什么时候卖的” ----------
@@ -288,27 +311,17 @@
   // =====================================================
   //  收摊
   // =====================================================
+  /** 这一趟一笔一笔记的：多少钱、每样几份（不含登记的总收款，那是一整天的） */
   function tripStats(t) {
-    var ci = A().costInfo(), extraFen = 0;
-    // 一笔买东西都没记过时，单份成本会算成 0，那样“赚的”就等于收回来的钱，不如不估
-    var out = { revenueFen: 0, costFen: 0, items: {}, unknown: !(ci.m && ci.m.purchaseFen > 0) };
+    var out = { revenueFen: 0, qty: 0, items: {} };
     recs().forEach(function (r) {
       if (r.deleted || r.trip !== t.id) return;
-      if (r.type === 'extra') { out.revenueFen += r.amountFen; extraFen += r.amountFen; return; }
+      out.revenueFen += C.inFen(r);
       var q = r.type === 'sale' ? r.qty : (r.type === 'stock' ? C.stockSold(r) : 0);
       if (!(q > 0)) return;
-      out.revenueFen += q * r.priceFen;
-      if (!ci.known[r.skuId]) out.unknown = true;     // 还没算出单份成本，就不瞎估
-      out.costFen += q * (ci.bySku[r.skuId] || 0);
       var x = out.items[r.productId] || (out.items[r.productId] = { name: r.productName, qty: 0, unit: A().unitOfProduct(r.productId) });
-      x.qty += q;
+      x.qty += q; out.qty += q;
     });
-    // 直接登记的营业额：按主打商品的成本占售价的比例估
-    if (extraFen) {
-      var mid = st().mainSkuId, mf = C.findSku(st(), mid);
-      if (mf && ci.known[mid] && mf.sku.priceFen > 0) out.costFen += Math.round(extraFen * (ci.bySku[mid] || 0) / mf.sku.priceFen);
-      else out.unknown = true;
-    }
     return out;
   }
 
@@ -319,24 +332,23 @@
     showSummary(t.id, true);
   }
 
-  /** 收摊小结：这趟卖了多少、赚了多少；收摊时间可以改；茶叶蛋填剩几个 */
+  /** 收摊小结：先问今天一共收了多少（忙起来没点上的都在里面）；收摊时间可以改；茶叶蛋填剩几个 */
   function showSummary(id, fresh) {
     var t = byId(id), a = A(); if (!t) return;
     var ss = tripStats(t), pn = placeName(t), eggs = stockSkus();
     var items = Object.keys(ss.items).map(function (k) { var x = ss.items[k]; return esc(x.name) + ' <b>' + x.qty + '</b> ' + esc(x.unit); });
-    var profit = ss.revenueFen - ss.costFen;
+    var T = C.dayTotal(recs(), t.date), tap = a.tapped(t.date), many = C.tripsOn(recs(), t.date).length > 1;
     a.openSheet(
       '<h3>' + (fresh ? '收摊了，辛苦！' : '第 ' + tripNo(t) + ' 趟') + '</h3>' +
       '<div class="trip-sum">' +
       '<div class="ts-line">' + ic('clock', 18) + C.hhmm(t.startTs) + ' 出摊<span class="ts-sep">·</span>' +
       '<label class="ts-end">收摊 <input type="time" id="clTime" value="' + C.hhmm(t.endTs || now()) + '" aria-label="收摊时间"></label></div>' +
       '<div class="ts-line">' + ic('pin', 18) + esc(pn || '没填地点') + '<span class="ts-sep">·</span>摆了 ' + C.durText(C.tripMinutes(t, now())) + '</div></div>' +
-      '<div class="kv">' +
-      '<div><span>这趟收回来</span><b>' + a.yuan(ss.revenueFen) + '</b></div>' +
-      '<div><span>大约赚' + (ss.unknown
-        ? a.tip('还没算出单份成本，先不估。记几天买东西的账，算出单份成本后，这里就能估。') + '</span><b class="muted small">还估不出</b>'
-        : a.tip('买东西是按天记的，分不清是哪一趟用的，所以这里按单份成本估：收回来的钱 − 卖出份数 × 单份成本。直接登记的营业额，按主打商品的成本比例估。') + '</span><b class="' + (profit < 0 ? 'down' : 'up') + '">' + a.yuan(profit) + '</b>') + '</div></div>' +
-      (items.length ? '<div class="ts-items">卖了 ' + items.join('、') + '</div>' : '<div class="ts-items muted">这一趟还没记卖货</div>') +
+      '<div class="tot-box"><label for="clTotal">今天一共收了多少？' + (many ? '<small>几趟加起来</small>' : '') + '</label>' +
+      '<div class="money-in big-in"><span>¥</span><input id="clTotal" inputmode="decimal" autocomplete="off" placeholder="' + (tap.fen ? C.fmt(tap.fen) : '0') + '" value="' + (T ? C.fmt(T.amountFen) : '') + '"></div>' +
+      '<div class="tot-note" id="clNote"></div></div>' +
+      (items.length ? '<div class="ts-items">这趟点了 ' + items.join('、') + '</div>' : '<div class="ts-items muted">这一趟还没点过卖货</div>') +
+      '<div class="kv"><div><span>今天营收</span><b id="clRev"></b></div><div><span>预估利润' + a.tip(a.costRule()) + '</span><b class="muted" id="clEst"></b></div></div>' +
       eggs.map(function (x) {
         var r = S.getTripStock(t.id, x.sku.id);
         var b = r && r.brought ? r.brought : '', l = r && r.left !== null && r.left !== undefined ? r.left : '';
@@ -347,20 +359,30 @@
       '<button class="btn btn-red big wide" id="clOk">好了</button>' +
       (fresh ? '<button class="link-btn wide-link" id="clUndo">点错了，还没收摊</button>' : '<button class="btn btn-ghost big wide" id="clCancel">取消</button>')
     );
-    var before = C.hhmm(t.endTs || now());
+    var before = C.hhmm(t.endTs || now()), totIn = $('clTotal');
+    // 填的数一变，下面的营收、预估利润跟着变；不填就按点的算
+    function totShow() {
+      var fen = C.toFen(totIn.value), ok = totIn.value.trim() !== '' && fen > 0, rev = ok ? fen : tap.fen, est = C.estProfit(rev, st());
+      $('clNote').innerHTML = ok ? a.totalNote(fen, tap) : (tap.fen ? '看一眼收款记录，加上现金填一个总数；都点上了就不用填' : '看一眼收款记录，加上现金填一个总数');
+      $('clRev').textContent = a.yuan(rev);
+      $('clEst').textContent = est === null ? '还没估过' : '约' + a.yuan(Math.round(est / 100) * 100);
+    }
+    totIn.oninput = totShow; totShow();
     if ($('clCancel')) $('clCancel').onclick = a.closeSheet;
     if ($('clUndo')) $('clUndo').onclick = function () {
       S.update(t.id, { endTs: undefined });
       a.closeSheet(); a.toast('好的，接着卖'); a.refresh();
     };
     $('clOk').onclick = function () {
-      var v = $('clTime').value;
+      var v = $('clTime').value, raw = totIn.value.trim(), fen = C.toFen(raw);
+      if (raw !== '' && !(fen > 0)) { a.toast('一共收了多少，请填一个大于 0 的数，或者空着'); totIn.focus(); return; }
       if (v && v !== before) {
         var e = endFromText(t, v);
         if (e.error) { a.toast(e.error); return; }
         S.update(t.id, { endTs: e.ts });
       }
       saveEggs(t, '[data-cb]', '[data-cl]', 'cb', 'cl');
+      if (raw !== '' && !(T && T.amountFen === fen)) a.saveTotal(t.date, fen);
       a.closeSheet(); a.refresh();
       if (fresh) a.toast('收摊了，回家好好休息');
     };
@@ -735,6 +757,7 @@
     PERIOD_NAME: PERIOD_NAME, PERIOD_ICON: PERIOD_ICON, REST_ICON: REST_ICON,
     current: current, stale: stale, bizDate: bizDate, worked: worked, placeName: placeName,
     renderBar: renderBar, askStale: askStale, openStart: openStart, closeCurrent: closeCurrent, showSummary: showSummary,
+    startTrip: startTrip, addPlace: addPlace, placeById: placeById, places: places, closeStale: closeStale, lateToast: lateToast, tripStats: tripStats, tripFields: tripFields,
     editTrip: editTrip, tripRows: tripRows, timeline: timeline, saleFields: saleFields, autoToast: autoToast,
     whenChips: whenChips, bindWhen: bindWhen, whenText: whenText, periodTag: periodTag, openPeriod: openPeriod,
     restOn: restOn, restText: restText, openRest: openRest, unrest: unrest, stockInfo: stockInfo, saveEggs: saveEggs,

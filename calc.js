@@ -51,49 +51,158 @@
     return Math.floor((a + b - 1) / b);
   }
 
-  // ---------- 单份成本 ----------
+  // ---------- 成本大概占几成 ----------
 
-  /**
-   * 计算某个规格的“单份估算成本”（分）。
-   * 两种方式：
-   *  - 直接填：sku.costMode = 'direct'，用 sku.costFen
-   *  - 小计算器：sku.costMode = 'calc'，
-   *      肉钱 = 肉价每斤 ÷ 一斤出几碗（四舍五入到分）
-   *      再加上 粉 + 调料 + 配菜 + 包材
+  /*
+   * 不再由系统按进货去摊每碗的成本：东西常常买一次用很久（碗、勺、煤气），硬摊会算出每碗几千块。
+   * 改成一个“大概数”：每收 100 元，成本大概多少元。家里人自己说，或者让小管家看着账本帮忙估。
+   * settings.costPct = { pct: 45, by: 'me' | 'ai', ts, why }，没有就不估。
    */
-  function skuCostFen(sku) {
-    if (!sku) return 0;
-    if (sku.costMode === 'calc' && sku.calc) {
-      var c = sku.calc;
-      var bowls = Number(c.bowlsPerJin) || 0;
-      var meat = bowls > 0 ? Math.round((c.meatPerJinFen || 0) / bowls) : 0;
-      return meat + (c.noodleFen || 0) + (c.seasoningFen || 0) + (c.sideFen || 0) + (c.packFen || 0);
-    }
-    return sku.costFen || 0;
+  function costPct(settings) {
+    var c = settings && settings.costPct, v = c && Number(c.pct);
+    return c && v >= 0 && v <= 100 ? v : null;
+  }
+  /** 大概赚多少 = 营收 ×（100 − 成本占几）÷ 100；没说过成本占几就返回 null（不瞎估） */
+  function estProfit(revenueFen, settings) {
+    var p = costPct(settings);
+    return p === null ? null : Math.round(revenueFen * (100 - p) / 100);
   }
 
-  // ---------- 计算器（出摊前的估算） ----------
-
-  /**
-   * 保本碗数 = 固定开销 ÷（售价 − 单碗成本），向上取整。
-   * 每碗不赚钱（售价 ≤ 成本）时返回 null，表示“怎么卖都保不了本”。
-   */
-  function breakEvenBowls(fixedFen, priceFen, costFen) {
-    var margin = priceFen - costFen;
-    if (margin <= 0) return null;
-    if (fixedFen <= 0) return 0;
-    return ceilDiv(fixedFen, margin);
-  }
-
-  /** 卖 n 碗的估算利润 = n ×（售价 − 成本）− 固定开销 */
-  function profitFor(n, priceFen, costFen, fixedFen) {
-    return n * (priceFen - costFen) - fixedFen;
-  }
-
-  /** 一场的固定开销合计（燃气 + 摊位费 + 杂项） */
+  /** 旧版每一场的固定开销（现在都是 0，只为了老账对得上） */
   function sessionFixedFen(fixedOfSession) {
     if (!fixedOfSession) return 0;
     return (fixedOfSession.gasFen || 0) + (fixedOfSession.stallFen || 0) + (fixedOfSession.miscFen || 0);
+  }
+
+  // ---------- 买的东西：是材料，还是能用很久的工具大件 ----------
+
+  // 名字里有这些字的，是用掉就没了的材料（一次性碗勺、袋子、煤气、吃的）
+  var USE_UP = /一次性|打包|外卖盒|餐盒|塑料|纸|袋|吸管|牙签|保鲜膜|手套|洗洁精|垃圾|标签|贴纸|竹签|电费|水费|摊位费|停车/;
+  // 名字里有这些字的，是买一次用很久的工具、设备
+  var TOOL = /车|电池|电瓶|逆变器|充电|帐篷|雨棚|棚|伞|桌|椅|凳|灶|炉|锅|勺|铲|刀|菜板|砧板|案板|架|笼|壶|罐|桶|盆|盘|瓢|盒|箱|夹|漏网|油网|筛|围裙|帽|口罩|衣|鞋|音响|喇叭|灯|招牌|广告|牌|锁|泵|挡风|布|垫|工具|机|器|秤|冰柜|冰箱|水管|插座|开关|电线|支架|钩|剪/;
+  // 看着像工具、其实是吃的用的
+  var FOOD = /小笼包$|灌汤包|笼包$|煤气$|燃气$|液化气|罐头|机油|车费|打车|刀豆|夹心|衣粉|布丁|桶装|盒装|罐装/;
+  /** 买的这样东西是不是工具大件（猜的，家里人点一下就能改） */
+  function isTool(name) {
+    var n = String(name || '').replace(/\s+/g, '');
+    if (!n || USE_UP.test(n) || FOOD.test(n)) return false;
+    return TOOL.test(n);
+  }
+  /** 按名字猜分类（只用来配图标，不影响算账）：meat / noodle / gas / seasoning / pack / other */
+  function guessCat(name) {
+    var n = String(name || '');
+    if (isTool(n)) return 'other';
+    if (/煤气|燃气|液化气|气罐/.test(n)) return 'gas';
+    if (/粉|面|米|小笼包|饺|馄饨|淀粉/.test(n) && !/胡椒粉|辣椒粉|五香粉|孜然粉|鸡粉|味粉|洗衣粉|虾米|米醋/.test(n)) return 'noodle';
+    if (/油$/.test(n)) return 'seasoning';
+    if (/肉|猪|牛|骨|鸡(?!蛋|精|粉)|鸭|虾仁|鱼/.test(n)) return 'meat';
+    if (/一次性|打包|盒|袋|碗|勺|筷|纸|吸管|瓶/.test(n)) return 'pack';
+    if (/调|盐|糖|油|醋|酱|椒|葱|姜|蒜|香菜|紫菜|虾米|虾皮|味精|鸡精|鸡粉|料|五香|孜然|菜/.test(n)) return 'seasoning';
+    return 'other';
+  }
+
+  // ---------- 「今天一共收了多少」 ----------
+
+  /** 一笔收进来的钱是多少：卖货、盘点、另外多收的 */
+  function inFen(r) {
+    if (r.type === 'sale') return (r.qty || 0) * (r.priceFen || 0);
+    if (r.type === 'stock') return stockSold(r) * (r.priceFen || 0);
+    return r.type === 'extra' ? (r.amountFen || 0) : 0;
+  }
+  function stampOf(r) { return Math.max(r.ts || 0, r.changedTs || 0); }
+  /** 这一天登记的「一共收了」（两部手机各登记过的，用最后改的那个）；没登记过返回 null */
+  function dayTotal(records, date) {
+    var hit = null;
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (r.deleted || r.type !== 'extra' || !r.total || r.date !== date) continue;
+      if (!hit || stampOf(r) >= stampOf(hit)) hit = r;
+    }
+    return hit;
+  }
+  /**
+   * 某一笔卖货是不是已经包在「一共收了」里面。
+   *   登记总数之前点的、补记的、收摊以后才想起来补点的 → 包在里面，不再加一遍
+   *   登记完又接着卖的 → 没包在里面，往上加
+   *   登记总数以后才记的「另外多收的」→ 也往上加（总数以后又改过，就当新的总数都算进去了）
+   */
+  function inTotal(T, r, trips) {
+    if (r.type === 'extra') return (r.ts || 0) <= stampOf(T);
+    if (T.noTime || r.noTime) return true;
+    var at = T.at || T.ts || 0;
+    if ((r.at || r.ts || 0) <= at) return true;
+    var t = r.trip && trips && trips[r.trip];
+    return !!(t && t.endTs && t.endTs <= at);
+  }
+
+  /** 忙完了坐下来一口气连点的（10 秒内接着点、连着 8 下以上）：钟点是点的时候的，不是卖的时候的，算「几点最忙」时不要 */
+  function burstTaps(records) {
+    var out = {}, run = [], list = records.filter(function (r) { return r.type === 'sale' && !r.deleted && !r.noTime && r.ts; })
+      .sort(function (a, b) { return a.ts - b.ts; });
+    function flush() { if (run.length >= 8) run.forEach(function (r) { out[r.id] = 1; }); run = []; }
+    list.forEach(function (r) { if (run.length && r.ts - run[run.length - 1].ts > 10000) flush(); run.push(r); });
+    flush();
+    return out;
+  }
+  /** 隔天才补记的营业额：说不清是哪个时段的（v22 里不选就都算成早市），比时段、比地点时按那天点的多少分 */
+  function looseExtra(r) {
+    return r.type === 'extra' && !r.total && !!r.noTime && !r.trip && !r.via && r.ts > 0 && localDate(r.ts) > r.date;
+  }
+
+  /**
+   * 登记过「一共收了」的日子：总数和已经点的之间差的那部分，换成几笔“差额”，按各时段、各趟点的多少分下去。
+   * 这样后面的汇总、看板都不用管有没有登记过总数，加起来正好等于总数，不会重复算。
+   * 隔天补记的营业额（looseExtra）也一样按那天点的分到各时段；别的日子原样返回。
+   */
+  function spreadTotals(records, settings, now) {
+    var tot = null, i, r;
+    for (i = 0; i < records.length; i++) {
+      r = records[i];
+      if (!r.deleted && r.type === 'extra' && r.date && (r.total || looseExtra(r)) && !(tot && tot[r.date])) {
+        tot = tot || {}; tot[r.date] = { T: dayTotal(records, r.date), items: [], trips: {}, list: [], loose: 0 };
+      }
+    }
+    if (!tot) return records;
+    var out = [];
+    records.forEach(function (x) {
+      var d = !x.deleted && x.date && tot[x.date];
+      if (d) {
+        if (x.type === 'extra' && x.total) return;
+        if (looseExtra(x)) { d.items.push(x); return; }
+        if (x.type === 'trip') { d.trips[x.id] = x; d.list.push(x); }
+        else if (x.type === 'sale' || x.type === 'stock' || x.type === 'extra') d.items.push(x);
+      }
+      out.push(x);
+    });
+    Object.keys(tot).forEach(function (date) {
+      var d = tot[date], T = d.T, w = {}, keys = [], sum = 0, have = 0;
+      function weigh(session, trip, v) {
+        if (!(v > 0)) return;
+        var k = session + '|' + trip;
+        if (!w[k]) { w[k] = { session: session, trip: trip, v: 0 }; keys.push(k); }
+        w[k].v += v; sum += v;
+      }
+      d.items.forEach(function (x) {
+        var inT = T && inTotal(T, x, d.trips);
+        if (looseExtra(x)) { if (!inT) d.loose += x.amountFen; return; }     // 包在总数里的不用管，差额自然会带上它
+        if (T && !inT) return;
+        if (T) have += inFen(x);
+        weigh(PERIOD_NAMES[x.session] ? x.session : 'pm', x.trip || '', inFen(x));
+      });
+      var diff = (T ? (T.amountFen || 0) - have : 0) + d.loose, S = T || { id: 'loose', ts: 0 };
+      if (!sum) d.list.forEach(function (t) {      // 一份都没点过：按每一趟在各时段摆了多久来分
+        var pm = periodMinutes(t.startTs, t.endTs || now, settings && settings.periods);
+        PERIOD_KEYS.forEach(function (k) { weigh(k, t.id, pm[k]); });
+      });
+      if (!keys.length) { w.x = { session: PERIOD_NAMES[S.session] ? S.session : 'pm', trip: d.list[0] ? d.list[0].id : '', v: 1 }; keys = ['x']; sum = 1; }
+      var left = diff;
+      keys.forEach(function (k, n) {
+        var part = n === keys.length - 1 ? left : Math.round(diff * w[k].v / sum);
+        left -= part;
+        if (part || (T && !have)) out.push({ type: 'extra', id: S.id, date: date, ts: S.ts, session: w[k].session, trip: w[k].trip, amountFen: part, noTime: true, spread: true });
+      });
+    });
+    return out;
   }
 
   // ---------- 汇总某一天 ----------
@@ -101,24 +210,25 @@
   /**
    * 把某一天的流水汇总成数字。
    * records：所有流水（已删除的会被跳过）
-   * settings：当前设置（用来补当天还没开张那一场的固定开销）
-   * opts.assumeSession：今天还没记任何东西时，假定正在出的是哪一场（'am' 早市 / 'pm' 晚市）
+   * settings：当前设置
+   * opts.now：现在几点（还没收摊的那趟算到现在）
    */
   function summarizeDay(records, date, settings, opts) {
     opts = opts || {};
     var s = {
       date: date,
-      revenueFen: 0,      // 营业额
-      estCostFen: 0,      // 按设置估算的货品成本
-      purchaseFen: 0,     // 当天实际采购（日常的）
-      oneTimeFen: 0,      // 当天的一次性支出（摊车、广告…），不算进当天利润
-      fixedFen: 0,        // 当天固定开销
+      revenueFen: 0,      // 营收：登记过「一共收了」就按总数，否则是点的、盘点的加起来
+      tapFen: 0,          // 其中一笔一笔点的、盘点的有多少
+      total: null,        // 当天登记的「一共收了」那一条
+      purchaseFen: 0,     // 当天买材料花的
+      oneTimeFen: 0,      // 当天买工具大件花的（摊车、锅、桌椅…）
+      fixedFen: 0,        // 旧版的固定开销
       mainBowls: 0,       // 主打商品卖了几碗（所有规格合计）
       totalItems: 0,      // 总共卖了几份（所有商品）
-      sessions: {},       // 出了哪几场 { am: {revenueFen, estCostFen, fixedFen}, pm: … }
+      sessions: {},       // 出了哪几场 { am: {revenueFen, fixedFen}, pm: … }
       bySku: {},          // 每个规格卖了几份
       byProduct: {},      // 每个商品卖了几份（所有规格合计）
-      goal: null,         // 今天单独设的目标（没设就用经营中台里的每日目标）
+      goal: null,         // 今天单独设的目标（没设就用每天的目标）
       hours: null,        // 这天一共摆了几个小时（各场加起来）
       hoursBy: {}         // 每场几个小时 { am: 3.5, pm: 4 }；旧版只记了全天的放在 day
     };
@@ -128,17 +238,13 @@
     var trips = [];
 
     function sess(k) {
-      if (!s.sessions[k]) s.sessions[k] = { revenueFen: 0, estCostFen: 0, fixedFen: 0 };
+      if (!s.sessions[k]) s.sessions[k] = { revenueFen: 0, fixedFen: 0 };
       return s.sessions[k];
     }
-    var costMap = opts.costBySku || null;
     function addItems(r, qty) {
       var rev = qty * r.priceFen;
-      // 单份成本：优先用账本实测（传进来的 costBySku），没有就用记账时存下的
-      var unit = costMap && costMap[r.skuId] !== null && costMap[r.skuId] !== undefined ? costMap[r.skuId] : (r.costFen || 0);
-      var cost = qty * unit;
       s.revenueFen += rev;
-      s.estCostFen += cost;
+      s.tapFen += rev;
       s.totalItems += qty;
       if (r.productId === mainProductId) s.mainBowls += qty;
       var key = r.skuId;
@@ -148,14 +254,15 @@
       if (!s.byProduct[r.productId]) s.byProduct[r.productId] = { name: r.productName, qty: 0, revenueFen: 0 };
       s.byProduct[r.productId].qty += qty;
       s.byProduct[r.productId].revenueFen += rev;
-      var ss = sess(r.session);
-      ss.revenueFen += rev;
-      ss.estCostFen += cost;
+      sess(r.session).revenueFen += rev;
     }
 
-    for (var i = 0; i < records.length; i++) {
-      var r = records[i];
-      if (r.deleted || r.date !== date) continue;
+    s.total = dayTotal(records, date);
+    var rs = [], i;
+    for (i = 0; i < records.length; i++) if (!records[i].deleted && records[i].date === date) rs.push(records[i]);
+    rs = spreadTotals(rs, settings, opts.now);
+    for (i = 0; i < rs.length; i++) {
+      var r = rs[i];
       if (r.type === 'sale') {
         addItems(r, r.qty);
       } else if (r.type === 'stock') {
@@ -176,7 +283,7 @@
         var hk = r.slot || 'day';
         if (!hoursPick[hk] || (r.ts || 0) >= (hoursPick[hk].ts || 0)) hoursPick[hk] = r;
       } else if (r.type === 'goal') {
-        s.goal = { type: r.goalType, profitFen: r.profitFen || 0, bowls: r.bowls || 0 }; // 后记的覆盖先记的
+        s.goal = { type: r.goalType, revenueFen: r.revenueFen || r.profitFen || 0, bowls: r.bowls || 0 }; // 后记的覆盖先记的
       } else if (r.type === 'trip') {
         trips.push(r);
       }
@@ -212,16 +319,13 @@
     // 这天算不算出过摊：卖过东西、登记过营业额、盘点过，或者点过「开始出摊」
     s.operated = Object.keys(s.sessions).length > 0 || trips.length > 0;
 
-    if (Object.keys(s.sessions).length === 0 && opts.assumeSession) sess(opts.assumeSession);
-
     Object.keys(s.sessions).forEach(function (k) {
       var f = sessionFixedSnap[k] !== undefined ? sessionFixedSnap[k] : sessionFixedFen(settings.fixed && settings.fixed[k]);
       s.sessions[k].fixedFen = f;
       s.fixedFen += f;
     });
 
-    s.realProfitFen = s.revenueFen - s.purchaseFen - s.fixedFen;   // 真实利润
-    s.estProfitFen = s.revenueFen - s.estCostFen - s.fixedFen;     // 估算利润
+    s.cashFen = s.revenueFen - s.purchaseFen - s.fixedFen;         // 收进来的 − 买材料花出去的（实打实的钱，不估）
     return s;
   }
 
@@ -248,132 +352,31 @@
     return f ? f.product.id : null;
   }
 
-  // ---------- 首页进度条 ----------
+  // ---------- 今天的目标 ----------
 
-  /**
-   * 首页的“保本”和“目标”进度。
-   *
-   * 真实模式（今天已经记了采购）：
-   *   花出去 = 采购 + 固定开销；收回来 = 营业额
-   *   还差 = 花出去 − 收回来；还差几碗 = 还差 ÷ 主打规格售价（向上取整）
-   *   （材料已经买好了，多卖一碗，售价就是多收回的钱）
-   *
-   * 估算模式（今天还没记采购）：
-   *   还差 = 固定开销 −（营业额 − 估算成本）；还差几碗 = 还差 ÷（售价 − 单碗成本）
-   */
-  function progress(day, settings, costBySku) {
-    var main = findSku(settings, settings.mainSkuId);
-    var priceFen = main ? main.sku.priceFen : 0;
-    var costFen = 0;
-    if (main) {
-      var cm = costBySku && costBySku[main.sku.id];
-      costFen = cm !== null && cm !== undefined ? cm : skuCostFen(main.sku);
-    }
-    var real = day.purchaseFen > 0;
-    var p = { mode: real ? 'real' : 'est', mainName: main ? skuLabel(main.product, main.sku) : '' };
-
-    var divisor = real ? priceFen : priceFen - costFen;
-    if (real) {
-      p.spentFen = day.purchaseFen + day.fixedFen;
-      p.backFen = day.revenueFen;
-    } else {
-      p.spentFen = day.fixedFen;
-      p.backFen = day.revenueFen - day.estCostFen;
-    }
-    p.gapFen = p.spentFen - p.backFen;
-    p.reached = p.gapFen <= 0;
-    p.bowlsLeft = p.reached ? 0 : ceilDiv(p.gapFen, divisor);
-    p.ratio = p.spentFen <= 0 ? 1 : clamp01(p.backFen / p.spentFen);
-
-    var profit = real ? day.realProfitFen : day.estProfitFen;
-    p.profitFen = profit;
-    var g = day.goal || settings.goal || {};
-    var goal = null;
-    if (g.type === 'bowls' && g.bowls > 0) {
-      var left = Math.max(0, g.bowls - day.mainBowls);
-      goal = { type: 'bowls', target: g.bowls, done: day.mainBowls, bowlsLeft: left, reached: left === 0,
-               ratio: clamp01(day.mainBowls / g.bowls) };
-    } else if (g.type === 'profit' && g.profitFen > 0) {
-      var gap = g.profitFen - profit;
-      goal = { type: 'profit', targetFen: g.profitFen, gapFen: gap, reached: gap <= 0,
-               bowlsLeft: gap <= 0 ? 0 : ceilDiv(gap, divisor),
-               ratio: clamp01(profit / g.profitFen) };
-    }
-    if (goal) goal.todayOnly = !!day.goal;
-    p.goal = goal;
-    return p;
+  /** 目标：收多少钱（revenue），或者主打商品卖多少（bowls）。以前设过的「赚多少钱」当成收多少钱 */
+  function goalOf(g) {
+    g = g || {};
+    if (g.type === 'bowls') return g.bowls > 0 ? { type: 'bowls', bowls: g.bowls } : null;
+    var fen = g.revenueFen || g.profitFen || 0;
+    return fen > 0 ? { type: 'revenue', revenueFen: fen } : null;
   }
-
-  // ---------- 实测成本（用账本里的真实数据算） ----------
-
-  /**
-   * 根据一段时间里“实际买了多少东西”和“实际卖了多少”，反推每个规格的真实单份成本。
-   *
-   * 思路（大白话）：
-   *  1. 这段时间采购的钱，标了“给哪个商品买的”就算到那个商品头上；
-   *     没标的（通用：调料、包材、燃气……）按各商品的营业额比例分摊。
-   *  2. 每个商品：成本率 = 它分到的采购钱 ÷ 它的营业额。
-   *  3. 每个规格：实测单份成本 = 售价 × 成本率。
-   *     （大碗卖得贵、用料也多，按售价比例分摊是最简单又比较合理的办法）
-   *
-   * 为什么要看一段时间而不是一天：今天买的肉可能明天还在用，
-   * 时间拉长（比如两周），进货和消耗就能对上，误差越来越小。
-   *
-   * records：全部流水；from / to：日期，如 '2026-12-01'（包含这两天）
-   */
-  function measuredCosts(records, settings, from, to) {
-    var res = {
-      from: from, to: to, days: 0, purchaseFen: 0, generalFen: 0, revenueFen: 0, extraFen: 0, oneTimeFen: 0,
-      byCategory: {}, byProduct: {}, bySku: {}
-    };
-    var dates = {};
-    var prod = res.byProduct;
-    function P(id, name) {
-      if (!prod[id]) prod[id] = { name: name, revenueFen: 0, qty: 0, directFen: 0, sharedFen: 0, costFen: 0, ratio: null };
-      return prod[id];
+  /** 今天的目标完成多少：{ type, target / targetFen, ratio, reached, gapFen / bowlsLeft, todayOnly }；没设返回 null */
+  function progress(day, settings) {
+    var own = goalOf(day.goal), g = own || goalOf(settings.goal);
+    if (!g) return null;
+    var goal;
+    if (g.type === 'bowls') {
+      var left = Math.max(0, g.bowls - day.mainBowls);
+      goal = { type: 'bowls', target: g.bowls, done: day.mainBowls, bowlsLeft: left, reached: left === 0, ratio: clamp01(day.mainBowls / g.bowls) };
+    } else {
+      var gap = g.revenueFen - day.revenueFen, main = findSku(settings, settings.mainSkuId);
+      goal = { type: 'revenue', targetFen: g.revenueFen, gapFen: gap, reached: gap <= 0,
+               bowlsLeft: gap <= 0 ? 0 : ceilDiv(gap, main ? main.sku.priceFen : 0),
+               ratio: clamp01(day.revenueFen / g.revenueFen) };
     }
-    for (var i = 0; i < records.length; i++) {
-      var r = records[i];
-      if (r.deleted || r.date < from || r.date > to) continue;
-      if (r.type === 'sale' || r.type === 'stock') {
-        var q = r.type === 'sale' ? r.qty : stockSold(r);
-        if (q <= 0) continue;
-        var pp = P(r.productId, r.productName);
-        pp.revenueFen += q * r.priceFen;
-        pp.qty += q;
-        res.revenueFen += q * r.priceFen;
-        dates[r.date] = true;
-      } else if (r.type === 'extra') {
-        res.extraFen += r.amountFen;
-        res.revenueFen += r.amountFen;
-        dates[r.date] = true;
-      } else if (r.type === 'purchase') {
-        if (r.oneTime) { res.oneTimeFen += r.amountFen; continue; } // 一次性支出不算进单份成本
-        res.purchaseFen += r.amountFen;
-        res.byCategory[r.category] = (res.byCategory[r.category] || 0) + r.amountFen;
-        if (r.productId) P(r.productId, r.productName || '').directFen += r.amountFen;
-        else res.generalFen += r.amountFen;
-      }
-    }
-    res.days = Object.keys(dates).length;
-
-    Object.keys(prod).forEach(function (id) {
-      var x = prod[id];
-      x.sharedFen = res.revenueFen > 0 ? res.generalFen * x.revenueFen / res.revenueFen : 0;
-      x.costFen = x.directFen + x.sharedFen;
-      x.ratio = x.revenueFen > 0 ? x.costFen / x.revenueFen : null;
-    });
-
-    (settings.products || []).forEach(function (p) {
-      var x = prod[p.id];
-      p.skus.forEach(function (s) {
-        res.bySku[s.id] = (x && x.ratio !== null) ? Math.round(s.priceFen * x.ratio) : null;
-      });
-    });
-
-    // 数据够不够：至少 3 天有营业、并且记过采购
-    res.enough = res.days >= 3 && res.purchaseFen > 0;
-    return res;
+    goal.todayOnly = !!own;
+    return goal;
   }
 
   /** 往前数 n 天的日期（含今天）：dateMinus('2026-12-08', 6) = '2026-12-02' */
@@ -411,12 +414,9 @@
   }
 
   /**
-   * 汇总一段时间：每天一行 + 合计 + 早晚市对比。
-   * 利润口径：
-   *   经营利润 = 营业额 − 日常采购 − 固定开销
-   *   净利润   = 经营利润 − 一次性支出
+   * 汇总一段时间：每天一行 + 合计 + 各时段的营收。
    */
-  function summarizeRange(records, settings, from, to, costBySku, now) {
+  function summarizeRange(records, settings, from, to, now) {
     var byDate = {};
     for (var i = 0; i < records.length; i++) {
       var r = records[i];
@@ -424,57 +424,59 @@
       if (r.type === 'goal' || r.type === 'life' || r.type === 'rest') continue;   // 生活账、没出摊的标记不算进摆摊的钱
       (byDate[r.date] = byDate[r.date] || []).push(r);
     }
-    var t = { revenueFen: 0, purchaseFen: 0, fixedFen: 0, oneTimeFen: 0, realProfitFen: 0,
-              operatingDays: 0, mainBowls: 0, totalItems: 0, hours: 0, hoursProfitFen: 0 };
+    var t = { revenueFen: 0, purchaseFen: 0, fixedFen: 0, oneTimeFen: 0, cashFen: 0,
+              operatingDays: 0, mainBowls: 0, totalItems: 0, hours: 0, hoursRevenueFen: 0 };
     var sess = {};
-    PERIOD_KEYS.forEach(function (k) { sess[k] = { count: 0, revenueFen: 0, estProfitFen: 0 }; });
+    PERIOD_KEYS.forEach(function (k) { sess[k] = { count: 0, revenueFen: 0 }; });
     var days = Object.keys(byDate).sort().reverse().map(function (date) {
-      var d = summarizeDay(byDate[date], date, settings, { costBySku: costBySku, now: now });
+      var d = summarizeDay(byDate[date], date, settings, { now: now });
       t.revenueFen += d.revenueFen; t.purchaseFen += d.purchaseFen; t.fixedFen += d.fixedFen;
-      t.oneTimeFen += d.oneTimeFen; t.realProfitFen += d.realProfitFen;
+      t.oneTimeFen += d.oneTimeFen; t.cashFen += d.cashFen;
       t.mainBowls += d.mainBowls; t.totalItems += d.totalItems;
       if (d.operated) t.operatingDays++;
-      if (d.hours > 0) { t.hours += d.hours; t.hoursProfitFen += d.realProfitFen; }
+      if (d.hours > 0) { t.hours += d.hours; t.hoursRevenueFen += d.revenueFen; }
       Object.keys(d.sessions).forEach(function (k) {
         var x = d.sessions[k];
         if (!sess[k]) return;
         sess[k].count++;
         sess[k].revenueFen += x.revenueFen;
-        sess[k].estProfitFen += x.revenueFen - x.estCostFen - x.fixedFen;
       });
       return d;
     });
-    t.netProfitFen = t.realProfitFen - t.oneTimeFen;
+    t.avgRevenueFen = t.operatingDays ? Math.round(t.revenueFen / t.operatingDays) : 0;
     t.avgBowls = t.operatingDays ? Math.round(t.mainBowls * 10 / t.operatingDays) / 10 : 0;
-    t.hourlyFen = t.hours > 0 ? Math.round(t.hoursProfitFen / t.hours) : null;
+    t.hourlyFen = t.hours > 0 ? Math.round(t.hoursRevenueFen / t.hours) : null;   // 平均每小时收多少
     PERIOD_KEYS.forEach(function (k) {
       var x = sess[k];
       x.avgRevenueFen = x.count ? Math.round(x.revenueFen / x.count) : 0;
-      x.avgProfitFen = x.count ? Math.round(x.estProfitFen / x.count) : 0;
     });
     return { from: from, to: to, days: days, totals: t, sessions: sess };
   }
 
   /**
-   * 回本进度（从开张到今天）：
-   *   要回本的钱 = 设备投入 + 所有一次性支出
-   *   已经赚回   = 累计经营利润
-   *   还要几天   = 剩下的 ÷ 最近 14 个营业日的平均日利润
+   * 回本进度（从开张到今天），都是实打实的钱：
+   *   投进去的 = 开张投入 + 买工具大件（settings.equipSame = true 表示这两个说的是同一批东西，只算大的那个）
+   *   已经收回 = 收进来的 − 买材料花的
+   *   还要几天 = 还差的 ÷ 平均每天剩多少（说过成本占几成：最近 14 个出摊日大概赚的；没说过：从开张到现在平均每个出摊日剩的）
    */
-  function payback(records, settings, today, costBySku) {
-    var all = summarizeRange(records, settings, '0000-00-00', today, costBySku);
-    var invest = (settings.equipmentFen || 0) + all.totals.oneTimeFen;
-    var earned = all.totals.realProfitFen;
+  function payback(records, settings, today, now) {
+    var all = summarizeRange(records, settings, '0000-00-00', today, now);
+    var eq = settings.equipmentFen || 0, one = all.totals.oneTimeFen;
+    var invest = settings.equipSame ? Math.max(eq, one) : eq + one;
+    var earned = all.totals.cashFen;
     var left = invest - earned;
     var recent = all.days.filter(function (d) { return Object.keys(d.sessions).length; }).slice(0, 14);
-    var sum = 0; recent.forEach(function (d) { sum += d.realProfitFen; });
-    var avg = recent.length ? Math.round(sum / recent.length) : 0;
+    var sum = 0, byPct = costPct(settings) !== null, days = all.totals.operatingDays;
+    recent.forEach(function (d) { sum += estProfit(d.revenueFen, settings) || 0; });
+    // 材料常常是隔几天买一次，没说过成本占几成时，按从开张到现在平均每个出摊日剩多少算
+    var avg = byPct ? (recent.length ? Math.round(sum / recent.length) : 0) : (days ? Math.round(earned / days) : 0);
     var daysLeft = left > 0 && avg > 0 ? ceilDiv(left, avg) : null;
     // 再按最近 30 天的出摊率换算成日历上的天数（下雨、车坏不出摊的日子也算进去）；记录少于 7 天不算
     var att = attendance(records, settings, today, 30), calDaysLeft = null;
     if (daysLeft && att.recorded >= 7 && att.rate > 0) calDaysLeft = Math.max(daysLeft, Math.round(daysLeft / att.rate));
     return {
-      investFen: invest, equipmentFen: settings.equipmentFen || 0, oneTimeFen: all.totals.oneTimeFen,
+      investFen: invest, equipmentFen: eq, oneTimeFen: one, same: !!settings.equipSame, byPct: byPct,
+      revenueFen: all.totals.revenueFen, purchaseFen: all.totals.purchaseFen + all.totals.fixedFen,
       earnedFen: earned, leftFen: left, reached: invest > 0 && left <= 0,
       ratio: invest > 0 ? clamp01(earned / invest) : 0,
       avgDailyFen: avg, daysLeft: daysLeft,
@@ -585,6 +587,17 @@
   }
 
   /**
+   * 没在出摊时，现在记的账算哪一天：
+   * 晚市收摊后过了零点才坐下来记账的，到早市开始之前都还算前一天（前一天出过摊才这样）。
+   */
+  function bizDateAt(records, now, periods) {
+    var td = localDate(now);
+    if ((now - dayStartTs(now)) / 60000 >= periodBounds(periods).am) return td;
+    var y = dateMinus(td, 1);
+    return tripsOn(records, y).length && !tripsOn(records, td).length ? y : td;
+  }
+
+  /**
    * 是不是忘了收摊：摆了超过 14 小时；或者已经过了一夜（到了第二天早市开始的时间）还没收。
    * （晚市摆过零点、还没到早市分界的，不算忘）
    */
@@ -655,7 +668,7 @@
   function attendance(records, settings, today, n) {
     n = n || 30;
     var from = dateMinus(today, n - 1);
-    var R = summarizeRange(records, settings, from, today, {});
+    var R = summarizeRange(records, settings, from, today);
     var worked = R.totals.operatingDays, rest = restDays(records, from, today).count;
     var recorded = worked + rest;
     return { days: n, worked: worked, rest: rest, recorded: recorded, rate: recorded ? worked / recorded : null };
@@ -796,7 +809,7 @@
 
 
   // =====================================================
-  //  看板：怎么摆更赚钱（时段、地点、星期几、高峰、卖什么、没出摊）
+  //  看板：怎么摆收得多（时段、地点、星期几、高峰、卖什么、没出摊），都按营收比
   // =====================================================
   var PERIOD_NAMES = { am: '早市', noon: '午市', pm: '晚市' };
   var WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
@@ -804,8 +817,8 @@
   var BOARD_MIN_DAYS = 2;   // 星期几：少于 2 个出摊日不比较
 
   /** 一段时间的经营概况（也用来算“上一段同样长的时间”做对比） */
-  function boardOverview(records, settings, from, to, costBySku, now) {
-    var R = summarizeRange(records, settings, from, to, costBySku, now);
+  function boardOverview(records, settings, from, to, now) {
+    var R = summarizeRange(records, settings, from, to, now);
     var t = R.totals, rest = restDays(records, from, to);
     var days = t.operatingDays, recorded = days + rest.count;
     return {
@@ -813,8 +826,8 @@
       days: days, restDays: rest.count,
       rate: recorded ? days / recorded : null,
       avgBowls: days ? t.mainBowls / days : null,
-      avgProfitFen: days ? Math.round(t.realProfitFen / days) : null,
-      hourlyFen: t.hours >= 0.5 ? Math.round(t.hoursProfitFen / t.hours) : null
+      avgRevenueFen: days ? Math.round(t.revenueFen / days) : null,
+      hourlyFen: t.hours >= 0.5 ? Math.round(t.hoursRevenueFen / t.hours) : null
     };
   }
 
@@ -825,28 +838,26 @@
   /**
    * 看板要的全部数。
    * 一“场” = 某天的某个时段（早市 / 午市 / 晚市）；一“趟” = 点了开始出摊到收摊。
-   * 卖了多少钱按记账算；“赚”按单份成本估（买东西按天记，分不清是哪一场用的）。
    * 每小时的数只用点过「开始出摊 / 收摊」的新数据；旧日子没有时间，不按 0 算，直接不算进去。
    */
-  function boardData(records, settings, from, to, costBySku, now) {
-    costBySku = costBySku || {};
+  function boardData(records, settings, from, to, now) {
     var mainF = findSku(settings, settings.mainSkuId), mainPid = mainF ? mainF.product.id : null;
-    var mainCost = mainF ? costBySku[mainF.sku.id] : null;
-    var extraRatio = mainF && mainF.sku.priceFen > 0 && mainCost !== null && mainCost !== undefined ? mainCost / mainF.sku.priceFen : 0;
-    var ov = boardOverview(records, settings, from, to, costBySku, now);
+    var raw = records;
+    records = spreadTotals(raw.filter(function (r) { return !r.deleted && r.date && r.date >= from && r.date <= to; }), settings, now);
+    var ov = boardOverview(raw, settings, from, to, now);
 
     var segs = {}, trips = {}, tripList = [], skuQty = {}, prodQty = {}, hourBowls = [], hourDays = [], timedDates = {};
     for (var h = 0; h < 24; h++) { hourBowls.push(0); hourDays.push({}); }
     function seg(date, k) {
       var key = date + '|' + k;
-      return segs[key] || (segs[key] = { date: date, period: k, bowls: 0, revenueFen: 0, profitFen: 0, minutes: 0 });
+      return segs[key] || (segs[key] = { date: date, period: k, bowls: 0, revenueFen: 0, minutes: 0 });
     }
     var i, r;
     for (i = 0; i < records.length; i++) {
       r = records[i];
       if (r.deleted || r.type !== 'trip' || !r.date || r.date < from || r.date > to || !(r.startTs > 0)) continue;
       var tm = tripMinutes(r, now);
-      trips[r.id] = { trip: r, bowls: 0, revenueFen: 0, profitFen: 0, minutes: tm };
+      trips[r.id] = { trip: r, bowls: 0, revenueFen: 0, minutes: tm };
       tripList.push(trips[r.id]);
       timedDates[r.date] = true;
       var pm = periodMinutes(r.startTs, r.endTs || now, settings.periods);
@@ -856,6 +867,7 @@
       for (var t = r.startTs; t < end; t += 3600000) hourDays[new Date(t).getHours()][r.date] = true;
       if (end > r.startTs) hourDays[new Date(end - 1).getHours()][r.date] = true;
     }
+    var burst = burstTaps(records);
     for (i = 0; i < records.length; i++) {
       r = records[i];
       if (r.deleted || !r.date || r.date < from || r.date > to) continue;
@@ -863,37 +875,36 @@
       var k = PERIOD_NAMES[r.session] ? r.session : 'pm';
       var qty = r.type === 'sale' ? r.qty : (r.type === 'stock' ? stockSold(r) : 0);
       var rev = r.type === 'extra' ? r.amountFen : qty * r.priceFen;
-      var cost = r.type === 'extra' ? Math.round(r.amountFen * extraRatio) : qty * (costBySku[r.skuId] || 0);
       var isMain = r.type !== 'extra' && r.productId === mainPid;
       var sg = seg(r.date, k);
-      sg.revenueFen += rev; sg.profitFen += rev - cost; if (isMain) sg.bowls += qty;
+      sg.revenueFen += rev; if (isMain) sg.bowls += qty;
       var tr = r.trip && trips[r.trip];
-      if (tr) { tr.revenueFen += rev; tr.profitFen += rev - cost; if (isMain) tr.bowls += qty; }
+      if (tr) { tr.revenueFen += rev; if (isMain) tr.bowls += qty; }
       if (qty > 0) {
         skuQty[r.skuId] = (skuQty[r.skuId] || 0) + qty;
         prodQty[r.productId] = (prodQty[r.productId] || 0) + qty;
       }
       // 高峰：只看出摊时按 +1 实时记的（补记的没有准确钟点）
-      if (r.type === 'sale' && isMain && r.trip && !r.noTime) hourBowls[new Date(r.at || r.ts).getHours()] += qty;
+      if (r.type === 'sale' && isMain && r.trip && !r.noTime && !burst[r.id]) hourBowls[new Date(r.at || r.ts).getHours()] += qty;
     }
 
     // ---- 时段对比 ----
     var periods = {};
-    PERIOD_KEYS.forEach(function (k) { periods[k] = { key: k, name: PERIOD_NAMES[k], n: 0, nTimed: 0, bowls: 0, profitFen: 0, tBowls: 0, tProfitFen: 0, minutes: 0 }; });
+    PERIOD_KEYS.forEach(function (k) { periods[k] = { key: k, name: PERIOD_NAMES[k], n: 0, nTimed: 0, bowls: 0, revenueFen: 0, tBowls: 0, tRevenueFen: 0, minutes: 0 }; });
     Object.keys(segs).forEach(function (key) {
       var sg = segs[key], p = periods[sg.period];
       if (!(sg.revenueFen > 0 || sg.minutes >= 30)) return;   // 只是路过分界几分钟、没卖东西的，不算一场
-      p.n++; p.bowls += sg.bowls; p.profitFen += sg.profitFen;
-      if (sg.minutes > 0) { p.nTimed++; p.tBowls += sg.bowls; p.tProfitFen += sg.profitFen; p.minutes += sg.minutes; }
+      p.n++; p.bowls += sg.bowls; p.revenueFen += sg.revenueFen;
+      if (sg.minutes > 0) { p.nTimed++; p.tBowls += sg.bowls; p.tRevenueFen += sg.revenueFen; p.minutes += sg.minutes; }
     });
     PERIOD_KEYS.forEach(function (k) {
       var p = periods[k];
       p.ok = p.n >= BOARD_MIN; p.need = Math.max(0, BOARD_MIN - p.n);
       p.avgBowls = p.n ? p.bowls / p.n : null;
-      p.avgProfitFen = p.n ? Math.round(p.profitFen / p.n) : null;
+      p.avgRevenueFen = p.n ? Math.round(p.revenueFen / p.n) : null;
       p.hourOk = p.nTimed >= BOARD_MIN && p.minutes > 0;
       p.bowlsPerHour = p.hourOk ? p.tBowls / (p.minutes / 60) : null;
-      p.profitPerHourFen = p.hourOk ? Math.round(p.tProfitFen / (p.minutes / 60)) : null;
+      p.perHourFen = p.hourOk ? Math.round(p.tRevenueFen / (p.minutes / 60)) : null;
     });
 
     // ---- 地点对比 ----
@@ -904,15 +915,15 @@
       // 地点删了又按同一个名字加回来：老的那些趟并到现在这个地点里，不分成两行
       if (!cur && t.placeName) cur = all.filter(function (p) { return p.name === t.placeName; })[0];
       var id = cur ? cur.id : (t.placeId || (t.placeName ? 'n:' + t.placeName : ''));
-      var pl = placeMap[id] || (placeMap[id] = { id: id, name: cur ? cur.name : (t.placeName || '未填'), n: 0, bowls: 0, profitFen: 0, minutes: 0, last: '' });
-      pl.n++; pl.bowls += x.bowls; pl.profitFen += x.profitFen; pl.minutes += x.minutes;
+      var pl = placeMap[id] || (placeMap[id] = { id: id, name: cur ? cur.name : (t.placeName || '未填'), n: 0, bowls: 0, revenueFen: 0, minutes: 0, last: '' });
+      pl.n++; pl.bowls += x.bowls; pl.revenueFen += x.revenueFen; pl.minutes += x.minutes;
       if (t.date > pl.last) pl.last = t.date;
     });
     Object.keys(placeMap).forEach(function (id) {
       var pl = placeMap[id];
       pl.ok = pl.n >= BOARD_MIN; pl.need = Math.max(0, BOARD_MIN - pl.n);
       pl.avgBowls = pl.bowls / pl.n;
-      pl.profitPerHourFen = pl.minutes > 0 ? Math.round(pl.profitFen / (pl.minutes / 60)) : null;
+      pl.perHourFen = pl.minutes > 0 ? Math.round(pl.revenueFen / (pl.minutes / 60)) : null;
       places.push(pl);
     });
     places.sort(function (a, b) { return b.n - a.n || (b.last > a.last ? 1 : -1); });
@@ -931,16 +942,16 @@
 
     // ---- 星期几（按出摊的日子） ----
     var week = [];
-    for (var w = 0; w < 7; w++) week.push({ day: w, name: WEEK_NAMES[w], n: 0, bowls: 0, profitFen: 0 });
+    for (var w = 0; w < 7; w++) week.push({ day: w, name: WEEK_NAMES[w], n: 0, bowls: 0, revenueFen: 0 });
     ov.R.days.forEach(function (d) {
       if (!d.operated) return;
       var p = d.date.split('-'), x = week[new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).getDay()];
-      x.n++; x.bowls += d.mainBowls; x.profitFen += d.realProfitFen;
+      x.n++; x.bowls += d.mainBowls; x.revenueFen += d.revenueFen;
     });
     week.forEach(function (x) {
       x.ok = x.n >= BOARD_MIN_DAYS;
       x.avgBowls = x.n ? x.bowls / x.n : null;
-      x.avgProfitFen = x.n ? Math.round(x.profitFen / x.n) : null;
+      x.avgRevenueFen = x.n ? Math.round(x.revenueFen / x.n) : null;
     });
 
     // ---- 卖什么 ----
@@ -965,7 +976,7 @@
 
     // ---- 没出摊 ----
     var restInfo = { days: ov.restDays, byReason: ov.rest.byReason,
-      lostFen: ov.restDays && ov.avgProfitFen > 0 ? ov.restDays * ov.avgProfitFen : 0 };
+      lostFen: ov.restDays && ov.avgRevenueFen > 0 ? ov.restDays * ov.avgRevenueFen : 0 };
 
     // ---- 一句话结论：两边都够数、差距不小于 10% 的，按差距从大到小挑 3 条 ----
     var found = [];
@@ -978,12 +989,12 @@
     }
     var plist = PERIOD_KEYS.map(function (k) { return periods[k]; });
     var hourly = plist.filter(function (p) { return p.hourOk; }).length >= 2;
-    if (hourly) pair(plist, function (p) { return p.profitPerHourFen; }, function (p) { return p.hourOk; },
-      function (a, b, d) { return a.name + '每小时比' + b.name + '多赚 ' + pct(d); });
-    else pair(plist, function (p) { return p.avgProfitFen; }, function (p) { return p.ok; },
-      function (a, b, d) { return a.name + '平均每场比' + b.name + '多赚 ' + pct(d); });
-    pair(places, function (p) { return p.profitPerHourFen; }, function (p) { return p.ok; },
-      function (a, b, d) { return '在' + a.name + '每小时比' + b.name + '多赚 ' + pct(d); });
+    if (hourly) pair(plist, function (p) { return p.perHourFen; }, function (p) { return p.hourOk; },
+      function (a, b, d) { return a.name + '每小时比' + b.name + '多收 ' + pct(d); });
+    else pair(plist, function (p) { return p.avgRevenueFen; }, function (p) { return p.ok; },
+      function (a, b, d) { return a.name + '平均每场比' + b.name + '多收 ' + pct(d); });
+    pair(places, function (p) { return p.perHourFen; }, function (p) { return p.ok; },
+      function (a, b, d) { return '在' + a.name + '每小时比' + b.name + '多收 ' + pct(d); });
     var wk = week.filter(function (x) { return x.ok; });
     if (wk.length >= 2 && ov.avgBowls > 0) {
       wk.sort(function (a, b) { return b.avgBowls - a.avgBowls; });
@@ -998,11 +1009,103 @@
     };
   }
 
+  // =====================================================
+  //  查账：把看着不对劲的地方挑出来（只挑，不改；小管家照着跟家里人核对）
+  // =====================================================
+  /** 返回 [{ kind, text, ids }]，text 是大白话，ids 是有关的记录 */
+  function audit(records, settings, today, now) {
+    var out = [], live = records.filter(function (r) { return !r.deleted && r.date; });
+    function md(d) { return Number(d.slice(5, 7)) + '月' + Number(d.slice(8)) + '日'; }
+    function y(f) { return '¥' + fmt(f); }
+    function push(kind, text, ids) { out.push({ kind: kind, text: text, ids: ids || [] }); }
+    function gapDays(a, b) { return Math.round(Math.abs(tsAt(a, '12:00') - tsAt(b, '12:00')) / 86400000); }
+
+    // 1. 买的东西像是记重了：名字一样、14 天内，金额一样；或者一笔正好约等于另外两笔加起来
+    var buys = live.filter(function (r) { return r.type === 'purchase'; }), byName = {};
+    buys.forEach(function (r) { var k = (r.note || r.category || '').replace(/\s+/g, ''); (byName[k] = byName[k] || []).push(r); });
+    Object.keys(byName).forEach(function (k) {
+      var g = byName[k], used = {};
+      for (var a = 0; a < g.length; a++) for (var b = a + 1; b < g.length; b++) {
+        if (g[a].amountFen === g[b].amountFen && gapDays(g[a].date, g[b].date) <= 3 && !used[g[b].id]) {
+          used[g[b].id] = 1;
+          push('dup', '「' + k + '」' + y(g[a].amountFen) + ' 记了两次：' + md(g[a].date) + ' 和 ' + md(g[b].date) + '，可能是同一笔', [g[a].id, g[b].id]);
+        }
+      }
+      if (g.length >= 3) g.forEach(function (x) {
+        var rest = g.filter(function (q) { return q !== x && gapDays(q.date, x.date) <= 14; });
+        for (var i = 0; i < rest.length; i++) for (var j = i + 1; j < rest.length; j++) {
+          var sum = rest[i].amountFen + rest[j].amountFen;
+          if (Math.abs(sum - x.amountFen) <= 100) {
+            push('dup', '「' + k + '」' + md(x.date) + ' 的 ' + y(x.amountFen) + '，差不多正好等于 ' + md(rest[i].date) + ' ' + y(rest[i].amountFen) + ' + ' + md(rest[j].date) + ' ' + y(rest[j].amountFen) + '，可能是同一批东西又记了一遍总数', [x.id, rest[i].id, rest[j].id]);
+          }
+        }
+      });
+    });
+
+    // 2. 一样一样点过，又补记了营业额：两个加在一起算，补记的要是当天总数就重复了
+    var days = {};
+    live.forEach(function (r) {
+      if (r.type !== 'sale' && r.type !== 'extra' && r.type !== 'stock') return;
+      var d = days[r.date] || (days[r.date] = { tap: 0, more: 0, ids: [], total: null });
+      if (r.type === 'extra' && r.total) return;
+      if (r.type === 'extra') { d.more += r.amountFen; d.ids.push(r.id); } else d.tap += inFen(r);
+    });
+    Object.keys(days).sort().forEach(function (date) {
+      var d = days[date], T = dayTotal(live, date);
+      if (T) {
+        if (T.amountFen < d.tap) push('less', md(date) + ' 登记一共收了 ' + y(T.amountFen) + '，可一碗一碗点的已经有 ' + y(d.tap) + '，可能漏了现金或者点多了', [T.id]);
+      } else if (d.more > 0 && d.tap > 0) {
+        push('both', md(date) + ' 点的加起来 ' + y(d.tap) + '，又补记了营业额 ' + y(d.more) + '，现在加在一起算 ' + y(d.tap + d.more) + '。' +
+          (d.more > d.tap ? '补记的比点的还多，要是它就是当天一共收的，那就重复算了' : '补记的比点的少，看着像另外多收的（忘了点的、现金），跟家里人核对一下'), d.ids);
+      }
+    });
+
+    // 3. 出摊时间不像真的：摆了 10 小时以上，或者中间 4 小时以上一笔都没有（开始点早了、收摊点晚了、两趟连成了一趟）
+    live.filter(function (r) { return r.type === 'trip' && r.startTs > 0 && r.endTs; }).forEach(function (t) {
+      var min = tripMinutes(t, now), marks = [t.startTs], big = null;
+      live.forEach(function (r) { if (r.trip === t.id && r.type === 'sale' && !r.noTime) { var x = r.at || r.ts; if (x > t.startTs && x < t.endTs) marks.push(x); } });
+      marks.push(t.endTs);
+      marks.sort(function (a, b) { return a - b; });
+      for (var i = 1; i < marks.length; i++) if (!big || marks[i] - marks[i - 1] > big[1] - big[0]) big = [marks[i - 1], marks[i]];
+      // 最后一笔以后又过了 2 个半小时才收摊：多半是忘了点收摊
+      var tail = marks.length > 2 ? [marks[marks.length - 2], marks[marks.length - 1]] : null;
+      if (min <= 600 && big[1] - big[0] <= 4 * 3600000 && tail && tail[1] - tail[0] > 2.5 * 3600000) big = tail;
+      if (min > 600 || big[1] - big[0] > 4 * 3600000 || big === tail) push('trip', md(t.date) + ' 那趟记的是 ' + hhmm(t.startTs) + ' 到 ' + hhmm(t.endTs) + '，一共 ' + durText(min) + '，其中 ' + hhmm(big[0]) + ' 到 ' + hhmm(big[1]) + ' 一笔都没有，出摊或收摊可能点得不对', [t.id]);
+    });
+
+    // 4. 大钱记成了材料
+    buys.filter(function (r) { return !r.oneTime && r.amountFen >= 30000 && !/一次性/.test(r.note || ''); }).forEach(function (r) {
+      push('big', md(r.date) + ' 「' + (r.note || r.category) + '」' + y(r.amountFen) + ' 算的是材料，要是能用很久（或者里面有押金），可以改成工具大件', [r.id]);
+    });
+
+    // 5. 卖肉的，可是没见买过肉
+    var mainF = findSku(settings, settings.mainSkuId), nDays = Object.keys(days).length;
+    if (mainF && /肉/.test(mainF.product.name) && nDays >= 3 && !buys.some(function (r) {
+      return r.category === 'meat' || (/肉|猪|牛/.test(r.note || '') && !/粉|刮|刀|工具/.test(r.note || ''));
+    })) push('meat', '出摊 ' + nDays + ' 天了，账本里一笔买肉的都没有，成本会看不准');
+
+    // 6. 开张投入和工具大件可能是同一批
+    var one = buys.reduce(function (s, r) { return s + (r.oneTime ? r.amountFen : 0); }, 0);
+    if (settings.equipmentFen > 0 && one > 0 && settings.equipSame === undefined) {
+      push('equip', '「店铺」里填的开张投入 ' + y(settings.equipmentFen) + '，另外一笔一笔记的工具大件有 ' + y(one) + '，回本时两个加起来算。要是同一批东西就算了两遍');
+    }
+
+    // 7. 货架上有、最近 14 天没记过卖出的
+    if (nDays >= 3) {
+      var from = dateMinus(today, 13), sold = {};
+      live.forEach(function (r) { if ((r.type === 'sale' || r.type === 'stock') && r.date >= from) sold[r.productId] = 1; });
+      var none = (settings.products || []).filter(function (p) { return !sold[p.id]; }).map(function (p) { return p.name; });
+      if (none.length && Object.keys(sold).length) push('idle', '最近 14 天没记过卖出：' + none.join('、') + '。是没卖，还是忘了点');
+    }
+    return out;
+  }
+
   var Calc = {
     toFen: toFen, fmt: fmt, ceilDiv: ceilDiv,
-    skuCostFen: skuCostFen, breakEvenBowls: breakEvenBowls, profitFor: profitFor,
+    costPct: costPct, estProfit: estProfit, isTool: isTool, guessCat: guessCat,
+    inFen: inFen, dayTotal: dayTotal, inTotal: inTotal, spreadTotals: spreadTotals, goalOf: goalOf, bizDateAt: bizDateAt, audit: audit,
     sessionFixedFen: sessionFixedFen, summarizeDay: summarizeDay, progress: progress,
-    findSku: findSku, skuLabel: skuLabel, measuredCosts: measuredCosts, dateMinus: dateMinus,
+    findSku: findSku, skuLabel: skuLabel, dateMinus: dateMinus,
     rangeOf: rangeOf, summarizeRange: summarizeRange, payback: payback,
     shiftMonth: shiftMonth, monthCells: monthCells,
     evalAmount: evalAmount, isLoan: isLoan, summarizeLife: summarizeLife, summarizeLifeYear: summarizeLifeYear, loanSummary: loanSummary,
