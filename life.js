@@ -116,13 +116,15 @@
     E = null;
   }
   function pickDefaultCat() {
-    if (buying()) { E.cat = ''; E.kind = null; E.bcat = ''; return; }
+    if (buying()) { E.cat = ''; E.kind = null; E.bcat = ''; E.bname = ''; return; }
     var key = E.book + E.dir;
     var list = catsOf(E.book, E.dir), last = lastCat[key];
     E.cat = E.book === 'life' && last && list.some(function (c) { return c[0] === last; }) ? last : list[0][0];
   }
   /** 买的这样算材料还是工具大件：自己点过就按点的，没点过按名字猜 */
-  function kindOf() { return E.kind || (C.isTool(E.note) ? 'once' : 'use'); }
+  function kindOf() { return E.kind || (A.isOnce(E.note) ? 'once' : 'use'); }
+  /** 名字是从格子里点的：后面补了「5 斤」也还算那一格 */
+  function onTile(name) { return sameName(name, E.note) || (E.bname === name && String(E.note).trim().indexOf(name) === 0); }
   function sameName(a, b) { return String(a || '').replace(/\s+/g, '') === String(b || '').replace(/\s+/g, ''); }
 
   function draw() {
@@ -145,11 +147,8 @@
         (E.book === 'life' && !E.editId ? '<button data-dir="loan" role="tab" aria-selected="' + (E.dir === 'loan') + '"' + (E.dir === 'loan' ? ' class="on"' : '') + '>借还</button>' : '') +
       '</div>') +
       (E.dir === 'loan' ? loanGrid() : buy ?
-      // 买东西：常买的点一下就填好名字，没有的在下面写
-      '<div class="en-cats" id="enCats">' + A.quickBuys(8).map(function (x) {
-        return '<button class="en-cat" data-bname="' + esc(x.name) + '" data-bcat="' + esc(x.cat || '') + '" aria-pressed="false">' +
-          A.cb(A.buyIcon({ note: x.name, category: x.cat || 'other' }), 's', 26) + '<span>' + esc(x.name) + '</span></button>';
-      }).join('') + '</div>' :
+      // 买东西：点一下就填好名字，后面还能补「5 斤」；没有的在下面写，或者点「添加」
+      buyGrid() :
       '<div class="en-cats' + (cats.length <= 6 ? ' few' : '') + '" id="enCats">' + cats.map(function (c) {
         return '<button class="en-cat' + (c[0] === E.cat ? ' on' : '') + '" data-cat="' + c[0] + '" aria-pressed="' + (c[0] === E.cat) + '">' +
           catBubble(c) + '<span>' + esc(c[1]) + '</span></button>';
@@ -184,13 +183,23 @@
     var note = $('enNote');
     note.value = E.dir === 'loan' ? E.who : E.note;
     note.oninput = function () {
-      if (E.dir === 'loan') { E.who = note.value; markWho(); } else { E.note = note.value; if (buying()) { if (!E.editId) E.bcat = ''; refreshPad(); } }
+      if (E.dir === 'loan') { E.who = note.value; markWho(); } else { E.note = note.value; if (buying()) { if (!E.editId && !(E.bname && onTile(E.bname))) E.bcat = ''; refreshPad(); } }
     };
     refreshPad();
     var on = box.querySelector('.en-cat.on');
     if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
   }
 
+  function buyGrid() {
+    var T = A.buyTiles();
+    function tiles(list) {
+      return list.map(function (x) {
+        return '<button class="en-cat" data-bname="' + esc(x[0]) + '" data-bcat="' + esc(x[2] || '') + '" aria-pressed="false">' + A.cb(x[1], 's', 26) + '<span>' + esc(x[0]) + '</span></button>';
+      }).join('');
+    }
+    var add = '<button class="en-cat en-add" id="enAddCat" aria-label="自己加一样常买的"><span class="cb">' + ic('plus', 24) + '</span><span>添加</span></button>';
+    return '<div class="en-cats" id="enCats">' + tiles(T.use) + add + '<div class="lg-h">工具大件 · 买一次用很久的</div>' + tiles(T.once) + '</div>';
+  }
   // 借还页：分两组的四个大按钮，写清钱是进来还是出去
   function loanGrid() {
     function btn(c) {
@@ -249,7 +258,7 @@
     if (buying()) {
       var kd = kindOf();
       $('enFor').querySelectorAll('[data-kind]').forEach(function (b) { var on = b.dataset.kind === kd; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-      $('enCats').querySelectorAll('[data-bname]').forEach(function (b) { var on = sameName(b.dataset.bname, E.note); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+      $('enCats').querySelectorAll('[data-bname]').forEach(function (b) { var on = onTile(b.dataset.bname); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     }
     if ($('enTip')) $('enTip').innerHTML = inTip();
   }
@@ -323,7 +332,7 @@
     A.toast('已记：' + name + (note ? (name ? '·' : '') + note : '') + ' ' + (E.dir === 'in' && c[0] !== 'total' ? '+' : '') + yuan(fen) + tail);
     if (window.navigator.vibrate) navigator.vibrate(25);
     A.refresh();
-    if (again) { E.expr = ''; E.note = ''; E.kind = null; E.bcat = ''; $('enNote').value = ''; refreshPad(); }
+    if (again) { E.expr = ''; E.note = ''; E.kind = null; E.bcat = ''; E.bname = ''; $('enNote').value = ''; refreshPad(); }
     else close();
   }
 
@@ -347,7 +356,7 @@
       if (!note) { A.toast('写一下买了什么'); $('enNote').focus(); return; }
       patch.oneTime = kindOf() === 'once';
       // 名字没改，分类就不动；改了名字按新名字猜
-      patch.category = sameName(note, old.note) || E.bcat !== old.category ? E.bcat || C.guessCat(note) : C.guessCat(note);
+      patch.category = sameName(note, old.note) || E.bcat !== old.category ? E.bcat || A.catOfName(note) : A.catOfName(note);
       if (patch.category === old.category && !old.note && sameName(note, A.catName(old.category))) patch.note = '';
     } else if (old.type === 'extra') {
       // 「一共收了」和「另外多收的」可以互换：以前补记的营业额其实是当天总数，点一下就改过来
@@ -383,8 +392,13 @@
     var b;
     if (e.target.closest('#enClose')) { close(); return; }
     if (e.target.closest('#enAddCat')) {
-      A.openCatEditor(E.dir, function (id) {
+      A.openCatEditor(buying() ? 'buy' : E.dir, function (id) {
         if (!$('entry') || !E) return;
+        if (buying()) {
+          var c = A.customCats('buy').filter(function (x) { return x[0] === id; })[0];
+          if (c) { E.note = E.bname = c[1]; E.bcat = c[0]; E.kind = null; }
+          draw(); return;
+        }
         if (id) E.cat = id;
         else if (!catsOf(E.book, E.dir).some(function (c) { return c[0] === E.cat; })) pickDefaultCat();
         draw();
@@ -410,7 +424,7 @@
       refreshPad(); return;
     }
     if ((b = e.target.closest('[data-who]'))) { E.who = b.dataset.who; $('enNote').value = E.who; markWho(); return; }
-    if ((b = e.target.closest('[data-bname]'))) { E.note = b.dataset.bname; E.bcat = b.dataset.bcat; $('enNote').value = E.note; refreshPad(); return; }
+    if ((b = e.target.closest('[data-bname]'))) { E.note = E.bname = b.dataset.bname; E.bcat = b.dataset.bcat; if (!E.editId) E.kind = null; $('enNote').value = E.note; refreshPad(); return; }
     if ((b = e.target.closest('[data-kind]'))) { E.kind = b.dataset.kind; refreshPad(); return; }
     if (e.target.closest('#enDate')) { openDatePicker(); return; }
     if ((b = e.target.closest('[data-k]'))) {

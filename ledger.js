@@ -63,9 +63,8 @@
       head += '<div class="cal-nav life-nav"><button data-by="-1"' + (state.year > fy ? '' : ' disabled') + ' aria-label="上一年">' + ic('down', 20) + '</button>' +
         '<b>' + state.year + '年</b><button data-by="1"' + (state.year < td.slice(0, 4) ? '' : ' disabled') + ' aria-label="下一年">' + ic('down', 20) + '</button></div>';
     }
-    var rd = C.restDays(recs, rg.from, rg.to);
     head += summaryHead(R, rg);
-    var html = nag + summaryCard(R, rd);
+    var html = nag;
     html += state.range === 'year' ? yearCard(td) : '<div class="card" id="calCard"></div>';
     // 早午晚市对比搬到了「看板」页
     html += paybackCard(st, td);
@@ -75,7 +74,7 @@
     if (state.range !== 'year') renderCalCard(st, td);
   }
 
-  // ---------- 总账：红顶里是营收（大字）+ 买材料 / 工具大件 / 预估利润；下面一张卡是出摊、每天收、每天卖、每小时收 ----------
+  // ---------- 总账：红顶里是营收（大字）+ 买材料 / 工具大件 / 预估利润（说过成本占几成才有）。每天收、每小时收在「看板」 ----------
   function summaryHead(R, rg) {
     var t = R.totals;
     var rname = state.range === 'year' ? state.year + '年' : RANGES.filter(function (r) { return r[0] === state.range; })[0][1];
@@ -83,22 +82,10 @@
     return A.heroBlock({ label: rname + '营收', fen: t.revenueFen, sub: span }) +
       A.statsBlock([
         ['买材料', A.moneyB(t.purchaseFen + t.fixedFen)],
-        ['工具大件' + tip('锅、桌椅、车这些买一次能用很久的。单独列着，算进下面的「回本进度」。'), A.moneyB(t.oneTimeFen)],
-        ['预估利润' + tip(A.costRule()), A.profitHtml(t.revenueFen)]
-      ]);
+        ['工具大件' + tip('锅、桌椅、车这些买一次能用很久的。单独列着，算进下面的「回本进度」。'), A.moneyB(t.oneTimeFen)]
+      ].concat(A.costPct() === null ? [] : [['预估利润' + tip(A.costRule()), A.profitHtml(t.revenueFen)]]));
   }
-  function summaryCard(R, rd) {
-    var t = R.totals;
-    return '<div class="card strip-card"><div class="strip">' +
-      kv('出摊', '<b>' + t.operatingDays + '<i class="u">天</i></b>', rd.count ? tip('另有 ' + rd.count + ' 天没出摊：' + Object.keys(rd.byReason).map(function (k) {
-        return St.restText({ reason: k }) + ' ' + rd.byReason[k] + ' 天';
-      }).join('，') + '。') : '') +
-      kv('每天收', '<b>' + (t.operatingDays ? yuan(Math.round(t.avgRevenueFen / 100) * 100) : '—') + '</b>') +
-      kv('每天卖', '<b>' + t.avgBowls + '<i class="u">' + esc(A.mainUnit()) + '</i></b>') +
-      kv('每小时收', '<b>' + (t.hourlyFen === null || t.hours < 0.5 ? '—' : yuan(Math.round(t.hourlyFen / 100) * 100)) + '</b>',
-        tip(t.hourlyFen === null || t.hours < 0.5 ? '在「今日」点「开始出摊」「收摊」，就自动算出摊时长和每小时收多少。' : '按有出摊时长的 ' + t.hours + ' 小时算：营收 ÷ 小时数。出摊时长按每一趟的出摊、收摊时间算；以前手动填的小时数也算进去。')) +
-      '</div></div>';
-  }
+
   function kv(k, v, extra) {
     return '<div><span>' + k + (extra || '') + '</span>' + v + '</div>';
   }
@@ -262,7 +249,7 @@
       '<div class="day-tot"><span>' + (T ? '登记过一共收了 ' + yuan(T.amountFen) + (tap.fen ? '，点的 ' + yuan(tap.fen) + ' 包在里面' : '') : '一笔一笔记的加起来') + '</span>' +
       '<button type="button" class="btn btn-soft" id="dayTotal">' + (T ? '改总数' : '登记总收款') + '</button></div>' +
       '<div class="kv">' + kv('买材料', yuan(d.purchaseFen + d.fixedFen)) + (d.oneTimeFen ? kv('工具大件', yuan(d.oneTimeFen)) : '') +
-      kv('预估利润', A.profitHtml(d.revenueFen), tip(A.costRule())) + '</div>';
+      (A.costPct() === null ? '' : kv('预估利润', A.profitHtml(d.revenueFen), tip(A.costRule()))) + '</div>';
 
     var sold = Object.keys(d.byProduct).map(function (id) {
       return '<div class="dd-buy"><span>' + esc(d.byProduct[id].name) + '</span><b>' + d.byProduct[id].qty + ' ' + esc(A.unitOfProduct(id)) + '</b></div>';
@@ -476,7 +463,8 @@
     var rule = '投进去的钱 = ' + (p.same ? '开张投入 ' + yuan(p.equipmentFen) + '（和一笔一笔记的工具大件是同一批，只算一遍）'
         : '开张投入 ' + yuan(p.equipmentFen) + (p.oneTimeFen ? ' + 工具大件 ' + yuan(p.oneTimeFen) : '')) +
       '。已经收回 = 从开张到今天一共收的 ' + yuan(p.revenueFen) + ' − 买材料花的 ' + yuan(p.purchaseFen) + '，都是实打实的钱。' +
-      (p.daysLeft ? '还要几天 = 还差的钱 ÷ 平均每个出摊日剩下的 ' + yuan(p.avgDailyFen) + (p.byPct ? '（最近 14 天营收按成本占 ' + A.costPct() + '% 估）' : '（从开张到现在平均）') + '。' : '');
+      (p.daysLeft ? '还要几天 = 还差的钱 ÷ 平均每个出摊日剩下的 ' + yuan(p.avgDailyFen) + (p.byPct ? '（最近 14 天营收按成本占 ' + A.costPct() + '% 估）' : '（从开张到现在平均）') + '。' +
+        (p.calDaysLeft ? '按最近 30 天的出摊率 ' + Math.round(p.attendance.rate * 100) + '%，算上不出摊的日子，大约 ' + p.calDaysLeft + ' 天。' : '') : '');
     var html = '<div class="card"><div class="card-title">' + ic('store', 20) + '回本进度' + tip(rule) + '<small>从开张算起</small></div>' +
       '<div class="pay-num">已经收回 <b>' + yuan(Math.max(0, p.earnedFen)) + '</b> / ' + yuan(p.investFen) + '</div>' +
       '<div class="pay-bar' + (p.reached ? ' done' : '') + '"><i style="width:' + Math.round(p.ratio * 100) + '%"></i></div>';
@@ -484,11 +472,8 @@
     else if (p.earnedFen < 0) html += '<div class="verdict">刚开张囤了不少货，收的还没盖过买材料的，多出几天摊就上来了。</div>';
     else if (p.daysLeft) {
       html += '<div class="verdict">照现在的速度，大约再出摊 <b class="up">' + p.daysLeft + '</b> 天回本</div>';
-      // 下雨、车坏不出摊的日子也算进去，换算成日历上的天数
-      if (p.calDaysLeft) html += '<div class="pay-cal">按最近 30 天的出摊率 ' + Math.round(p.attendance.rate * 100) + '%，大约还要 <b>' + p.calDaysLeft + '</b> 天' +
-        tip('出摊率 = 出摊天数 ÷（出摊天数 + 没出摊天数）。最近 30 天出摊 ' + p.attendance.worked + ' 天、没出摊 ' + p.attendance.rest + ' 天；什么都没记的日子不算。') + '</div>';
     }
-    return html + '</div>';
+    return html + A.equipAsk(st, p.oneTimeFen) + '</div>';
   }
 
   // ---------- 点击 ----------
@@ -533,5 +518,5 @@
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.list-item.tap')) { e.preventDefault(); e.target.click(); }
   });
 
-  window.Ledger = { render: render, openDay: openDay, book: function () { return state.book; } };
+  window.Ledger = { render: render, openDay: openDay, book: function () { return state.book; }, setBook: function (b) { state.book = b; } };
 })();

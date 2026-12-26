@@ -79,7 +79,7 @@
   // 名字里有这些字的，是用掉就没了的材料（一次性碗勺、袋子、煤气、吃的）
   var USE_UP = /一次性|打包|外卖盒|餐盒|塑料|纸|袋|吸管|牙签|保鲜膜|手套|洗洁精|垃圾|标签|贴纸|竹签|电费|水费|摊位费|停车/;
   // 名字里有这些字的，是买一次用很久的工具、设备
-  var TOOL = /车|电池|电瓶|逆变器|充电|帐篷|雨棚|棚|伞|桌|椅|凳|灶|炉|锅|勺|铲|刀|菜板|砧板|案板|架|笼|壶|罐|桶|盆|盘|瓢|盒|箱|夹|漏网|油网|筛|围裙|帽|口罩|衣|鞋|音响|喇叭|灯|招牌|广告|牌|锁|泵|挡风|布|垫|工具|机|器|秤|冰柜|冰箱|水管|插座|开关|电线|支架|钩|剪/;
+  var TOOL = /车|电池|电瓶|逆变器|充电|帐篷|雨棚|棚|伞|桌|椅|凳|灶|炉|锅|勺|铲|刀|菜板|砧板|案板|架|笼|壶|罐|桶|盆|盘|瓢|盒|箱|夹|漏网|油网|筛|围裙|帽|口罩|衣|鞋|音响|喇叭|灯|招牌|广告|牌|锁|泵|挡风|布|垫|工具|厨具|机|器|秤|冰柜|冰箱|水管|插座|开关|电线|支架|钩|剪/;
   // 看着像工具、其实是吃的用的
   var FOOD = /小笼包$|灌汤包|笼包$|煤气$|燃气$|液化气|罐头|机油|车费|打车|刀豆|夹心|衣粉|布丁|桶装|盒装|罐装/;
   /** 买的这样东西是不是工具大件（猜的，家里人点一下就能改） */
@@ -996,10 +996,10 @@
     pair(places, function (p) { return p.perHourFen; }, function (p) { return p.ok; },
       function (a, b, d) { return '在' + a.name + '每小时比' + b.name + '多收 ' + pct(d); });
     var wk = week.filter(function (x) { return x.ok; });
-    if (wk.length >= 2 && ov.avgBowls > 0) {
-      wk.sort(function (a, b) { return b.avgBowls - a.avgBowls; });
-      var dw = relDiff(wk[0].avgBowls, ov.avgBowls);
-      if (dw !== null && dw >= 0.1) found.push({ diff: dw, text: wk[0].name + '卖得最好，平均 ' + Math.round(wk[0].avgBowls) + ' ' + items.mainUnit });
+    if (wk.length >= 2 && ov.avgRevenueFen > 0) {
+      wk.sort(function (a, b) { return b.avgRevenueFen - a.avgRevenueFen; });
+      var dw = relDiff(wk[0].avgRevenueFen, ov.avgRevenueFen);
+      if (dw !== null && dw >= 0.1) found.push({ diff: dw, text: wk[0].name + '收得最多，平均一天 ¥' + Math.round(wk[0].avgRevenueFen / 100) });
     }
     found.sort(function (a, b) { return b.diff - a.diff; });
 

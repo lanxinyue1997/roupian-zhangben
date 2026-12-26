@@ -284,7 +284,7 @@
     // 别的手机上自己加的分类也带过来（同一个编号的不重复加），不然那边记的账在这边显示不出分类名
     var cc = data.settings.customCats || (data.settings.customCats = []);
     ((obj.settings && obj.settings.customCats) || []).forEach(function (c) {
-      if (c && c.id && !cc.some(function (x) { return x.id === c.id; })) cc.push({ id: c.id, book: c.book, name: c.name, icon: c.icon, hidden: !!c.hidden });
+      if (c && c.id && !cc.some(function (x) { return x.id === c.id; })) cc.push(Object.assign({ id: c.id, book: c.book, name: c.name, icon: c.icon, hidden: !!c.hidden }, c.kind ? { kind: c.kind } : {}));
     });
     save();
     return m;

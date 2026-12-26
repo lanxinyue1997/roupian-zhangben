@@ -8,7 +8,7 @@
   S.load();
 
   // 版本号：和 sw.js 里的 VERSION 一起改（calc.test.js 会检查两边一致）
-  var VERSION = 'v23';
+  var VERSION = 'v24';
   // 出错时记下来（跟着备份文件一起导出），家里人说“坏了”时能查到是哪里
   function logErr(msg, where) {
     S.logError({ ts: Date.now(), ver: VERSION, msg: String(msg || '').slice(0, 300), where: String(where || '').slice(0, 200), page: (state && state.page) || '' });
@@ -46,7 +46,6 @@
     openProd: null,        // 经营中台里展开的是哪个商品
     persisted: null,       // 浏览器有没有同意“长期保存”（null = 不知道/不支持）
     bannerOff: null,       // 首页备份提醒被关掉的日期
-    calc: { skuId: null, fixedMode: null, n: 40 }
   };
 
   // ---------- 小工具 ----------
@@ -351,33 +350,16 @@
     $('hero').innerHTML = '<div class="hero"><div class="h-l">' +
       '<div class="h-lbl">今天营收' + totTip + '</div>' +
       '<div class="h-num">' + bigMoney(day.revenueFen) + '</div></div>' + ringHtml + '</div>' +
-      '<div class="h-stats">' +
+      '<div class="h-stats' + (costPct() === null ? ' two' : '') + '">' +
       '<div><small>卖了</small><b>' + day.totalItems + '<i class="u">份</i></b></div>' +
       '<div><small>买材料</small><b><i>¥</i>' + C.fmt(day.purchaseFen + day.fixedFen) + '</b></div>' +
-      '<div><small>预估利润' + tip(costRule()) + '</small><b>' + profitHtml(day.revenueFen) + '</b></div></div>';
+      // 没说过成本占几成的，就不摆这一格（在「店铺 → 更多设置」里填，或者问小管家）
+      (costPct() === null ? '' : '<div><small>预估利润' + tip(costRule()) + '</small><b>' + profitHtml(day.revenueFen) + '</b></div>') + '</div>';
 
-    // ===== 卖了多少：每个商品一个大数，单位跟着商品走（碗、笼、个） =====
-    var rows = [], seen = {};
-    st.products.forEach(function (pr) {
-      seen[pr.id] = true;
-      var x = day.byProduct[pr.id];
-      rows.push({ name: pr.name, qty: x ? x.qty : 0, unit: pr.unit || '份' });
-    });
-    Object.keys(day.byProduct).forEach(function (id) {
-      if (!seen[id]) rows.push({ name: day.byProduct[id].name, qty: day.byProduct[id].qty, unit: '份' });
-    });
-    var html = '<div class="card sum-card"><div class="card-title">卖了多少' +
-      (rows.length > 1 ? '<small>共 <b>' + day.totalItems + '</b> 份</small>' : '') + '</div>' +
-      '<div class="score' + ({ 1: ' one', 2: ' two', 4: ' four' }[rows.length] || '') + '">' + rows.map(function (r) {
-        return '<div class="sc' + (r.qty ? '' : ' zero') + '"><span class="sc-ic">' + I.cat(I.forProduct(r.name), 26) + '</span>' +
-          '<span class="sc-q"><b>' + r.qty + '</b><small>' + esc(r.unit) + '</small></span><span class="sc-n">' + esc(r.name) + '</span></div>';
-      }).join('') + '</div>';
-
+    // 卖了几份在红顶和每个格子上都有，这里只放目标
+    var html = '';
     // 目标：碗里的汤跟着涨，满了冒热气、盖个「达成」章（整块可以点，点了改目标）
-    if (!g) {
-      html += '<button class="goal-box empty-goal" data-goal="1"><span class="gb-art">' + I.bowl(0, 'flat', 52) + '</span>' +
-        '<span class="gb-txt"><b>设个今天的目标</b><small>收得越多，碗里的汤越满</small></span>' + I.svg('down', 18) + '</button>';
-    } else {
+    if (g) {      // 没设目标的，红顶右边的圈圈点一下就能设
       var targetText = g.type === 'bowls' ? g.target + ' ' + esc(mu) : yuan(g.targetFen);
       var head = '<span class="goal-head"><span class="gt">今天目标 ' + targetText +
         (g.todayOnly ? '（只限今天）' : '') + '</span><span class="edit">改' + I.svg('edit', 14) + '</span></span>';
@@ -386,19 +368,18 @@
         var sub = more > 0
           ? (g.type === 'bowls' ? '已经多卖了 <b>' + more + '</b> ' + esc(mu) + '，' : '已经多收了 <b>' + yuan(more) + '</b>，') + CHEERS[new Date().getDate() % CHEERS.length]
           : CHEERS[new Date().getDate() % CHEERS.length];
-        html += '<button class="goal-box done' + (justReached ? ' pop' : '') + '" data-goal="1"><span class="gb-art">' + I.bowl(1, 'happy', 78) +
+        html += '<div class="card sum-card"><button class="goal-box done' + (justReached ? ' pop' : '') + '" data-goal="1"><span class="gb-art">' + I.bowl(1, 'happy', 78) +
           '<span class="stamp">达成</span></span><span class="gb-txt">' + head +
-          '<span class="done-title">目标达成！</span><span class="done-sub">' + sub + '</span></span></button>';
+          '<span class="done-title">目标达成！</span><span class="done-sub">' + sub + '</span></span></button></div>';
       } else {
         var lvl = g.ratio > 0 ? 0.12 + 0.88 * Math.min(1, g.ratio) : 0;
         var left = g.type === 'bowls'
           ? '还差<b>' + g.bowlsLeft + '</b>' + esc(mu)
           : '还差<b>' + yuan(g.gapFen) + '</b>' + (g.bowlsLeft === null ? '' : '<span class="gl-b">约 ' + g.bowlsLeft + ' ' + esc(mu) + '</span>');
-        html += '<button class="goal-box" data-goal="1"><span class="gb-art">' + I.bowl(lvl, g.ratio > 0 ? 'smile' : 'flat', 78) + '</span>' +
-          '<span class="gb-txt">' + head + '<span class="goal-left">' + left + '</span></span></button>';
+        html += '<div class="card sum-card"><button class="goal-box" data-goal="1"><span class="gb-art">' + I.bowl(lvl, g.ratio > 0 ? 'smile' : 'flat', 78) + '</span>' +
+          '<span class="gb-txt">' + head + '<span class="goal-left">' + left + '</span></span></button></div>';
       }
     }
-    html += '</div>';
 
     // 今天出了哪几趟：先一条时间线（几点在摆、几点卖得多），下面每趟一行（点了能改时间、地点）
     if (day.trips.length) {
@@ -868,31 +849,82 @@
 
   // ----- 买东西：只记买了什么、多少钱 -----
   function norm(name) { return String(name || '').replace(/\s+/g, ''); }
-  /** 常买的材料（最近、买得多的在前），点一下只用填多少钱。一样都没买过时给几个常见的 */
-  function quickBuys(max) {
-    var by = {}, list = [];
+  /**
+   * 摊上常买的东西（按家里人真实记过的账排的）：[名字, 图标]。点一下就填好名字，后面还能补「5 斤」。
+   * 算材料还是工具大件，和自己打字时一样按名字认（calc.js 的 isTool），测试里会核对。
+   */
+  var BUY_USE = [['猪肉', 'meat'], ['肉圆粉', 'rice'], ['面条', 'noodles'], ['小笼包', 'bun'], ['鸡蛋', 'egg'],
+    ['茶叶', 'tea'], ['卤料', 'anise'], ['紫菜虾米', 'shrimp'], ['辣椒', 'chili'], ['葱姜蒜', 'garlic'],
+    ['调料', 'spice'], ['食用油', 'oil'], ['青菜', 'veg'], ['一次性碗', 'pbowl'], ['一次性勺', 'spoon'],
+    ['筷子', 'sticks'], ['纸巾', 'tissue'], ['打包袋', 'baggie'], ['煤气', 'gas'], ['饮用水', 'water'],
+    ['摊位费', 'store'], ['水电费', 'bolt'], ['停车费', 'car'], ['修理费', 'wrench']];
+  var BUY_ONCE = [['锅', 'pot'], ['厨具', 'knife'], ['蒸笼', 'steamer'], ['桌椅', 'table'], ['保温箱', 'cooler'],
+    ['帐篷', 'tent'], ['电池电器', 'battery'], ['围裙帽子', 'apron'], ['调料罐', 'jar'], ['灯', 'lamp'], ['招牌', 'sign'], ['推车', 'cart']];
+  // 自己打字写的，按字认图标（从上往下，先认到哪个算哪个）
+  var ICON_USE = [[/煤气|燃气|液化气|气罐/, 'gas'], [/茶/, 'tea'], [/卤|八角|桂皮|香叶/, 'anise'], [/紫菜|虾|海带|海苔/, 'shrimp'],
+    [/胡椒|五香|孜然|鸡精|味精|调料|调味|料酒|酱|醋|盐|糖/, 'spice'], [/辣|椒/, 'chili'], [/葱|姜|蒜/, 'garlic'], [/油$/, 'oil'], [/蛋/, 'egg'],
+    [/小笼|包子|饺|馄饨/, 'bun'], [/碗/, 'pbowl'], [/勺/, 'spoon'], [/筷|竹签|牙签/, 'sticks'], [/纸/, 'tissue'], [/袋|打包|盒/, 'baggie'],
+    [/肉圆粉|淀粉|地瓜粉|面粉/, 'rice'], [/肉|猪|牛|鸡|鸭|骨/, 'meat'], [/鱼/, 'fish'], [/面|粉|米/, 'noodles'], [/水电|电费/, 'bolt'], [/瓶/, 'bottle'],
+    [/水/, 'water'], [/菜/, 'veg'], [/停车|油费|路费|车费/, 'car'], [/修/, 'wrench'], [/摊位|场地|租/, 'store']];
+  var ICON_ONCE = [[/锅/, 'pot'], [/笼|蒸/, 'steamer'], [/桌|椅|凳/, 'table'], [/帐篷|棚|伞|挡风/, 'tent'], [/电池|电瓶|逆变|充电|插座|电线|泵/, 'battery'],
+    [/灯/, 'lamp'], [/围裙|帽|口罩|衣|鞋/, 'apron'], [/罐|壶|味盒|桶/, 'jar'], [/箱|冰柜/, 'cooler'], [/牌|音响|喇叭|广告/, 'sign'], [/灶|炉/, 'gas'],
+    [/车/, 'cart'], [/刀|板|勺|铲|夹|漏|网|架|瓢|筷|盆|盘|工具|器|具|剪/, 'knife']];
+  function byRe(list, name) { for (var i = 0; i < list.length; i++) if (list[i][0].test(name)) return list[i][1]; return ''; }
+  /** 自己加的摊上品类里，名字对得上的那个（「葱油 2 瓶」也算「葱油」） */
+  function ownBuy(name, all) {
+    var k = norm(name), hit = null;
+    if (k) (settings().customCats || []).forEach(function (c) {
+      if (c.book === 'buy' && (all || !c.hidden) && k.indexOf(c.name) === 0 && (!hit || c.name.length > hit.name.length)) hit = c;
+    });
+    return hit;
+  }
+  /** 买的这样算工具大件吗：自己加的品类按加的时候选的，别的按名字猜 */
+  function catOfName(name) { var c = ownBuy(name); return c ? c.id : C.guessCat(name); }
+  function isOnce(name) { var c = ownBuy(name); return c && c.kind ? c.kind === 'once' : C.isTool(name); }
+  /**
+   * 「+」里买东西的格子：材料一组、工具大件一组。
+   * 每组 = 常用的 + 自己加的；材料那组再放几样「买过两次以上、格子里又没有的」。
+   */
+  function buyTiles() {
+    function own(once) { return (settings().customCats || []).filter(function (c) { return c.book === 'buy' && !c.hidden && isOnce(c.name) === once; }).map(function (c) { return [c.name, c.icon, c.id]; }); }
+    var use = BUY_USE.concat(own(false)), n = {}, all = use.concat(BUY_ONCE).map(function (x) { return x[0]; });
     S.get().records.forEach(function (r) {
-      if (r.deleted || r.type !== 'purchase' || r.oneTime || !norm(r.note) || norm(r.note).length > 8) return;
-      var k = norm(r.note), x = by[k];
+      var k = r.deleted || r.type !== 'purchase' || r.oneTime ? '' : norm(r.note);
+      if (k && k.length <= 5 && all.indexOf(k) < 0) n[k] = (n[k] || 0) + 1;
+    });
+    Object.keys(n).filter(function (k) { return n[k] > 1; }).sort(function (a, b) { return n[b] - n[a]; }).slice(0, 4).forEach(function (k) { use.push([k, buyIcon({ note: k }), '']); });
+    return { use: use, once: BUY_ONCE.concat(own(true)) };
+  }
+  /** 首页「常买的」：最近买得多的材料在前，不够的用常用的补上 */
+  function quickBuys(max) {
+    var by = {}, list = [], base = BUY_USE.map(function (x) { return x[0]; });
+    S.get().records.forEach(function (r) {
+      var k = r.deleted || r.type !== 'purchase' || r.oneTime ? '' : norm(r.note);
+      if (!k) return;
+      // 「猪肉 5 斤」和「猪肉」是一样东西
+      base.forEach(function (b) { if (k.indexOf(b) === 0) k = b; });
+      if (k.length > 6) return;
+      var x = by[k];
       if (!x) { x = by[k] = { name: k, cat: r.category, n: 0, ts: 0 }; list.push(x); }
       x.n++; x.ts = Math.max(x.ts, r.ts || 0); x.cat = r.category;
     });
-    var cut30 = Date.now() - 30 * 86400000;
+    var cut30 = Date.now() - 30 * 86400000, out = [];
     list.sort(function (a, b) { return (b.ts > cut30 ? b.n : 0) - (a.ts > cut30 ? a.n : 0) || b.ts - a.ts; });
-    var out = customCats('buy').map(function (c) { return { name: c[1], cat: c[0] }; });   // 以前自己加过的分类也放进来
-    list.concat(['猪肉', '粉面', '煤气', '调料', '打包盒'].map(function (n) { return { name: n, cat: '' }; })).forEach(function (x) {
-      if (out.length < max && !out.some(function (y) { return y.name === x.name; })) out.push(x);
-    });
+    customCats('buy').filter(function (c) { return !isOnce(c[1]); }).map(function (c) { return { name: c[1], cat: c[0] }; })
+      .concat(list, ['猪肉', '鸡蛋', '煤气', '一次性碗', '调料', '打包袋'].map(function (n) { return { name: n, cat: '' }; })).forEach(function (x) {
+        if (out.length < max && !out.some(function (y) { return y.name === x.name; })) out.push(x);
+      });
     return out;
   }
-  /** 买的东西用什么图标：自己加过的分类用自己挑的，其他按名字猜 */
+  /** 买的东西用什么图标：自己加过的用自己挑的，其他按名字认 */
   function buyIcon(r) {
     var c = customCats('buy', true).filter(function (x) { return x[0] === r.category; })[0];
     if (c) return c[2];
-    if (r.oneTime) return 'store';
-    var g = r.note ? C.guessCat(r.note) : r.category;
-    if (g === 'other' && r.category !== 'other') g = r.category;
-    return g === 'other' ? 'bag' : buyCat(g)[2];
+    var k = norm(r.note), o = ownBuy(k, true);
+    if (o) return o.icon;
+    if (!k) return r.category === 'other' || !r.category ? 'bag' : buyCat(r.category)[2];
+    var once = r.oneTime === undefined ? isOnce(k) : r.oneTime, hit = (once ? BUY_ONCE : BUY_USE).filter(function (x) { return x[0] === k; })[0];
+    return hit ? hit[1] : byRe(once ? ICON_ONCE : ICON_USE, k) || byRe(once ? ICON_USE : ICON_ONCE, k) || 'bag';
   }
   /** 三天内有没有记过一模一样的（名字、金额都一样）：可能是同一笔 */
   function dupBuy(name, fen, date, exceptId) {
@@ -904,8 +936,8 @@
   }
   /** 存一笔买的东西。kind：'once' 工具大件 / 'use' 材料 / 不填就按名字猜 */
   function addBuy(o) {
-    var name = String(o.note || '').trim(), once = o.kind ? o.kind === 'once' : C.isTool(name);
-    return S.add({ type: 'purchase', date: o.date || bizToday(), category: o.cat || C.guessCat(name), amountFen: o.fen, note: name, oneTime: once });
+    var name = String(o.note || '').trim(), once = o.kind ? o.kind === 'once' : isOnce(name);
+    return S.add({ type: 'purchase', date: o.date || bizToday(), category: o.cat || catOfName(name), amountFen: o.fen, note: name, oneTime: once });
   }
   var KIND_TIP = '材料是用完就没了的（肉、粉、碗、煤气）；工具大件是买一次能用很久的（锅、桌椅、车）。按名字自动分，分错了点一下就换。工具大件只算进「回本进度」，不算进每天买材料的钱。';
 
@@ -921,22 +953,23 @@
   });
 
   // ----- 自己加分类：起个名字、挑个图标 -----
-  var BOOK_NAME = { out: '家里支出', 'in': '家里收入', buy: '摊上进货' };
+  var BOOK_NAME = { out: '家里支出', 'in': '家里收入', buy: '摊上买东西' };
   function openCatEditor(book, done) {
-    var pick = '', fresh = true, typed = '';
+    var pick = '', fresh = true, typed = '', kind = null, buy = book === 'buy', pool = buy ? I.STALL_POOL : I.POOL;
     function baseNames() {
       var L = window.Life && window.Life.LIFE;
-      var list = book === 'buy' ? PURCHASE_CATS : (L ? L[book] : []);
+      var list = buy ? BUY_USE.concat(BUY_ONCE).map(function (x) { return [x[0], x[0]]; }) : (L ? L[book] : []);
       return list.map(function (c) { return c[1]; }).concat(customCats(book).map(function (c) { return c[1]; }));
     }
     function draw() {
       var mine = customCats(book);
       openSheet(
-        '<h3>加一个常用分类<small class="ce-book">' + BOOK_NAME[book] + '</small></h3>' +
+        '<h3>' + (buy ? '加一样常买的' : '加一个常用分类') + '<small class="ce-book">' + BOOK_NAME[book] + '</small></h3>' +
         '<div class="ce-top"><span class="cb cc ce-prev" id="cePrev">' + (pick ? I.cat(pick, 36) : I.svg('plus', 24)) + '</span>' +
-          '<div class="field ce-name"><label for="ceName">叫什么</label><input id="ceName" maxlength="4" autocomplete="off" placeholder="最多 4 个字，例如 加油"></div></div>' +
-        '<div class="ce-label">挑一个图标</div>' +
-        '<div class="ce-pool" id="cePool">' + I.POOL.map(function (k) {
+          '<div class="field ce-name"><label for="ceName">叫什么</label><input id="ceName" maxlength="4" autocomplete="off" placeholder="最多 4 个字，例如 ' + (buy ? '豆腐' : '加油') + '"></div></div>' +
+        (buy ? '<div class="buy-kind ce-kind" id="ceKind" role="radiogroup" aria-label="材料还是工具大件"><button type="button" data-kind="use" role="radio">材料</button><button type="button" data-kind="once" role="radio">工具大件</button>' + tip(KIND_TIP) + '</div>' : '') +
+        '<div class="ce-label">' + (buy ? '图标（不挑也行，会自动配）' : '挑一个图标') + '</div>' +
+        '<div class="ce-pool" id="cePool">' + pool.map(function (k) {
           return '<button type="button" class="ce-ico' + (k === pick ? ' on' : '') + '" data-ico="' + k + '" aria-label="图标 ' + k + '" aria-pressed="' + (k === pick) + '">' + I.cat(k, 34) + '</button>';
         }).join('') + '</div>' +
         (mine.length ? '<div class="ce-label">自己加过的</div><div class="ce-mine">' + mine.map(function (c) {
@@ -946,6 +979,20 @@
       );
       var nm = $('ceName');
       if (!fresh) nm.value = typed;
+      // 摊上的：名字像工具就先选「工具大件」，自己点过就按点的
+      function markKind() {
+        if (!buy) return;
+        var k = kind || (C.isTool(nm.value) ? 'once' : 'use');
+        $('ceKind').querySelectorAll('[data-kind]').forEach(function (b) { var on = b.dataset.kind === k; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+        return k;
+      }
+      function autoIcon() { return buyIcon({ note: nm.value.replace(/\s+/g, ''), oneTime: markKind() === 'once' }); }
+      markKind();
+      if (buy) {
+        // 没自己挑图标的，跟着名字自动配一个
+        nm.oninput = function () { markKind(); if (!pick) $('cePrev').innerHTML = nm.value.trim() ? I.cat(autoIcon(), 36) : I.svg('plus', 24); };
+        $('ceKind').onclick = function (e) { var b = e.target.closest('[data-kind]'); if (b) { kind = b.dataset.kind; markKind(); } };
+      }
       $('cePool').onclick = function (e) {
         var b = e.target.closest('[data-ico]'); if (!b) return;
         pick = b.dataset.ico;
@@ -965,8 +1012,9 @@
       $('ceCancel').onclick = closeSheet;
       $('ceOk').onclick = function () {
         var name = nm.value.replace(/\s+/g, '');
-        if (!name) { toast('先给分类起个名字'); nm.focus(); return; }
+        if (!name) { toast(buy ? '先写上叫什么' : '先给分类起个名字'); nm.focus(); return; }
         if (name.length > 4) { toast('名字最多 4 个字'); nm.focus(); return; }
+        if (!pick && buy) pick = autoIcon();
         if (!pick) { toast('再挑一个图标'); return; }
         if (baseNames().indexOf(name) >= 0) { toast('已经有「' + name + '」了'); nm.focus(); return; }
         var list = settings().customCats || (settings().customCats = []);
@@ -974,7 +1022,8 @@
         var old = list.filter(function (x) { return x.book === book && x.hidden && x.name === name; })[0];
         var id;
         if (old) { old.hidden = false; old.icon = pick; id = old.id; }
-        else { id = S.uid('c_'); list.push({ id: id, book: book, name: name, icon: pick }); }
+        else { id = S.uid('c_'); old = { id: id, book: book, name: name, icon: pick }; list.push(old); }
+        if (buy) old.kind = markKind();
         S.save();
         closeSheet();
         toast('加好了：' + name);
@@ -1000,7 +1049,7 @@
       '<button class="btn btn-red big" id="amtOk">记上</button></div>'
     );
     var input = $('amtInput'), note = $('noteInput'), asked = '';
-    function now() { return kind || (C.isTool(note.value) ? 'once' : 'use'); }
+    function now() { return kind || (isOnce(note.value) ? 'once' : 'use'); }
     function mark() {
       var k = now();
       $('buyKind').querySelectorAll('[data-kind]').forEach(function (b) { var on = b.dataset.kind === k; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
@@ -1096,7 +1145,8 @@
       return !r.deleted && r.date === bizToday() && (r.type === 'sale' || (r.type === 'extra' && !r.total));
     }).sort(function (a, b) { return (b.at || b.ts || 0) - (a.at || a.ts || 0); });
     var box = $('recordList');
-    if (!list.length && !T) { box.innerHTML = '<div class="list-head"><b>今天卖的</b></div><div class="empty">还没开张，点上面的「+」记第一笔</div>'; return; }
+    box.hidden = !list.length && !T;      // 还没开张就不占地方
+    if (box.hidden) { box.innerHTML = ''; return; }
     var items = list.map(function (r) {
       var amt = r.type === 'sale' ? r.qty * r.priceFen : r.amountFen;
       // 时段小标签 + 几点卖的；补记时只选了时段的，写“补记”。点整行能改时段、删掉
@@ -1224,103 +1274,25 @@
   });
 
   // =====================================================
-  //  计算器页
+  //  看板页（board.js）
   // =====================================================
-  // 看板页（board.js）；最下面「算一算」展开时再画原来估算页的内容
-  function renderCalc() {
-    if (window.Board) window.Board.render(); else renderCalcBody($('page-calc'));
-  }
-  function renderCalcBody(page) {
-    var list = skusOf('sell');
-    if (!list.length) { page.innerHTML = '<div class="card empty">还没有“现卖现记”的商品，先去「店铺」添加。</div>'; return; }
-    var c = state.calc;
-    if (!c.skuId || !C.findSku(settings(), c.skuId)) c.skuId = settings().mainSkuId || list[0].sku.id;
-
-    page.innerHTML =
-      '<div class="card"><div class="card-title">' + I.svg('calc', 20) + '卖多少，收多少</div>' +
-      '<div class="chips" id="cSkus">' + list.map(function (x) {
-        var short = x.product.skus.length > 1 && x.sku.name && x.sku.name !== '默认' ? x.sku.name : x.product.name;
-        return '<button data-csku="' + x.sku.id + '"' + (x.sku.id === c.skuId ? ' class="on"' : '') + '>' + esc(short) + '</button>';
-      }).join('') + '</div>' +
-      '<div class="calc-n">卖<input id="cN" inputmode="numeric" aria-label="卖几份" value="' + c.n + '"><span id="cUnit"></span></div>' +
-      '<input type="range" id="cRange" min="0" max="150" value="' + Math.min(c.n, 150) + '" aria-label="卖几份">' +
-      '<div id="cResult"></div></div>' +
-
-      '<div class="card"><div class="card-title">' + I.svg('cart', 20) + '进货的钱，卖几份收回来</div>' +
-      '<div class="money-in"><span>¥</span><input id="cSpend" inputmode="decimal" placeholder="进货花了多少" aria-label="进货花了多少钱"></div>' +
-      '<div id="cSpendRes"></div></div>' +
-      '<div class="card" id="cPayback" hidden></div>';
-
-    if (c.spend === undefined) {
-      var todayBuy = C.summarizeDay(S.get().records, bizToday(), settings()).purchaseFen;
-      c.spend = todayBuy ? C.fmt(todayBuy) : '';
-    }
-    $('cSpend').value = c.spend;
-    updateCalc();
-  }
-
-  // 计算器上的点击和输入（只绑一次）
-  $('page-calc').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-csku]');
-    if (b) {
-      state.calc.skuId = b.dataset.csku;
-      $('cSkus').querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
-      updateCalc(); return;
-    }
-  });
-  $('page-calc').addEventListener('input', function (e) {
-    var c = state.calc, id = e.target.id;
-    if (id === 'cSpend') { c.spend = e.target.value; updateBreak(); }
-    else if (id === 'cRange') { c.n = Number(e.target.value); $('cN').value = c.n; updateCalc(); }
-    else if (id === 'cN') {
-      var n = parseInt(e.target.value, 10); if (!(n >= 0)) return;
-      c.n = n; $('cRange').value = Math.min(n, 150); updateCalc();
-    }
-  });
-
-  function updateCalc() {
-    var c = state.calc, f = C.findSku(settings(), c.skuId); if (!f) return;
-    var unit = f.product.unit || '份', price = f.sku.priceFen, sum = c.n * price;
-    $('cUnit').textContent = unit;
-    $('cResult').innerHTML = '<div class="big-result">' + yuan(sum) + '</div>' +
-      '<div class="center muted small">' + c.n + ' ' + esc(unit) + ' × ' + yuan(price) + '</div>' +
-      '<div class="calc-est">预估利润' + tip(costRule()) + profitHtml(sum) + '</div>';
-    updateBreak();
-  }
-
-  /** 两个“回本”：进货的钱卖几份收回来；设备钱还要卖几份赚回来 */
-  function updateBreak() {
-    var c = state.calc, st = settings(), f = C.findSku(st, c.skuId); if (!f) return;
-    var unit = f.product.unit || '份', price = f.sku.priceFen, nm = label(f.product, f.sku);
-    var spend = C.toFen(c.spend);
-    if (isNaN(spend) || spend <= 0 || !price) $('cSpendRes').innerHTML = '';
-    else {
-      var n = C.ceilDiv(spend, price);
-      $('cSpendRes').innerHTML = '<div class="big-result" style="margin-top:12px">' + n + ' ' + esc(unit) + '</div>' +
-        '<div class="center muted small">按' + esc(nm) + ' ' + yuan(price) + ' 算' +
-        tip('进货 ' + yuan(spend) + ' ÷ 售价 ' + yuan(price) + ' = ' + (spend / price).toFixed(1) + '，向上取整 = ' + n + '。默认填的是今天买材料花的钱。') + '</div>';
-    }
-
-    var pb = C.payback(S.get().records, st, today()), box = $('cPayback'), p = costPct();
-    if (pb.investFen <= 0) { box.hidden = true; return; }
-    box.hidden = false;
-    var ph = '<div class="card-title">' + I.svg('store', 20) + '设备钱还要卖几份赚回来</div>';
-    var margin = C.estProfit(price, st);      // 一份大概赚多少（按成本占几成估）
-    if (pb.reached) ph += '<div class="cheer">设备的钱已经全部赚回来了！</div>';
-    else if (p === null) ph += '<div class="calc-est">先估一下成本占几成，才算得出来' + profitHtml(0) + '</div>';
-    else if (!(margin > 0)) ph += '<div class="muted">按成本占 ' + p + '% 算，每份不赚钱，算不出来。</div>';
-    else {
-      var left = Math.max(0, pb.leftFen), nb = C.ceilDiv(left, margin);
-      ph += '<div class="big-result">' + nb + ' ' + esc(unit) + '</div>' +
-        '<div class="center muted small">还差 ' + yuan(left) +
-        tip('还差的钱 ÷ ' + nm + '每份大概赚 ' + yuan(margin) + '（售价 ' + yuan(price) + '，成本占 ' + p + '%），向上取整。还差的钱怎么来的，看「账本」里的回本进度。') + '</div>';
-    }
-    box.innerHTML = ph;
-  }
+  function renderCalc() { window.Board.render(); }
 
   // =====================================================
   //  经营中台（设置）
   // =====================================================
+  /** 已经一笔一笔记过工具大件：问清楚和开张投入是不是同一批，免得回本多算一遍 */
+  function equipAsk(st, oneFen, always) {
+    if (!(st.equipmentFen > 0 && oneFen > 0) || (!always && st.equipSame !== undefined)) return '';
+    return '<div class="eq-ask"><span>一笔一笔记的工具大件有 <b>' + yuan(oneFen) + '</b>，和开张投入的 <b>' + yuan(st.equipmentFen) + '</b> 是同一批东西吗？</span>' +
+      '<div class="mini-seg"><button type="button" data-eqsame="1"' + (st.equipSame === true ? ' class="on"' : '') + '>是同一批</button>' +
+      '<button type="button" data-eqsame="0"' + (st.equipSame === false ? ' class="on"' : '') + '>不是，另外的</button></div></div>';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-eqsame]'); if (!b) return;
+    var st = settings(); st.equipSame = b.dataset.eqsame === '1'; S.save(); refreshPage();
+    toast(st.equipSame ? '好的，回本只算一遍' : '好的，回本两个加起来算');
+  });
   function renderShop() {
     var st = settings();
     var html = '';
@@ -1340,6 +1312,11 @@
     });
     html += '<button class="btn btn-ghost wide" data-act="padd">' + I.svg('plus', 20) + '添加商品</button></div>';
 
+    html += '<div class="card" id="backupCard"></div><div class="card" id="aiCard"></div>';
+
+    // ===== 更多设置：很少动的，默认收起 =====
+    html += '<button type="button" class="more-set" data-act="more" aria-expanded="' + !!state.moreSet + '">' + I.svg('gear', 20) + '<span>更多设置</span><small>时段、地点、成本、开张投入</small>' + I.svg('down', 20) + '</button>' +
+      '<div id="moreSet"' + (state.moreSet ? '' : ' hidden') + '>';
     // 早市、午市、晚市的分界时间；出摊地点（stall.js）
     html += St.shopHtml();
 
@@ -1355,17 +1332,13 @@
     html += '<div class="card"><div class="card-title">' + I.svg('store', 20) + '开张投入' +
       tip('开张时买设备花的钱，用来算账本页的回本进度。以后再买锅、桌椅这些，在「今日」记一笔买的，会自动当成「工具大件」加进回本进度。') + '</div>' +
       '<div class="money-in"><span>¥</span><input inputmode="decimal" data-act="equip" value="' + yuanInput(st.equipmentFen) + '" placeholder="开张设备花了多少" aria-label="开张设备花了多少钱"></div>' +
-      // 已经一笔一笔记过工具大件：问清楚是不是同一批，免得回本多算一遍
-      (st.equipmentFen > 0 && oneFen > 0 ? '<div class="eq-ask"><span>另外一笔一笔记的工具大件有 <b>' + yuan(oneFen) + '</b>，和上面这笔是同一批东西吗？</span>' +
-        '<div class="mini-seg"><button type="button" data-act="eqsame" data-v="1"' + (st.equipSame === true ? ' class="on"' : '') + '>是同一批</button>' +
-        '<button type="button" data-act="eqsame" data-v="0"' + (st.equipSame === false ? ' class="on"' : '') + '>不是，另外的</button></div></div>' : '') + '</div>' +
-      '<div class="card" id="aiCard"></div>' +
-      '<div class="card" id="backupCard"></div>';
+      equipAsk(st, oneFen, true) + '</div>' +
+      '<button class="link-btn wide-link muted-link" id="btnClear">清空所有记账记录</button></div>';
     var errs = (S.get().errors || []).length;
     html += '<div class="ver-line">随摊记 ' + VERSION +
       (errs ? ' · 记到 ' + errs + ' 次出错' + tip('出错的记录会跟着备份文件一起导出。遇到问题时，把备份发给帮你弄账本的人，就能查到是哪里出错。') : '') + '</div>';
 
-    $('page-shop').innerHTML = pageHead('店铺', '', '<div class="head-sub">卖什么、多少钱、备份都在这里，改完自动保存</div>') +
+    $('page-shop').innerHTML = pageHead('店铺', '', '<div class="head-sub">改完自动保存</div>') +
       '<div class="pbody">' + html + '</div>';
     renderBackup();
     if (window.AI) window.AI.renderShopCard();
@@ -1441,7 +1414,7 @@
     var act = el.dataset.act, st = settings();
     var pi = Number(el.dataset.p), si = Number(el.dataset.s);
     var p = st.products[pi], s = p && p.skus[si];
-    if (act === 'eqsame') { st.equipSame = el.dataset.v === '1'; S.save(); renderShop(); toast(st.equipSame ? '好的，回本只算一遍' : '好的，回本两个加起来算'); return; }
+    if (act === 'more') { state.moreSet = !state.moreSet; renderShop(); return; }
     if (act === 'ptoggle') { state.openProd = state.openProd === p.id ? null : p.id; renderShop(); return; }
     if (act === 'pmode') {
       p.mode = el.dataset.v;
@@ -1484,8 +1457,7 @@
         '</span><b>' + (state.persisted ? '不会清掉账本' : '可能会清') + '</b></div>' : '') +
       '<div class="inline2" style="margin-top:12px"><button class="btn btn-red big" id="btnExport">导出备份</button>' +
       '<button class="btn btn-ghost big" id="btnImport">导入备份</button></div>' +
-      '<input type="file" id="importFile" accept=".json,application/json" hidden>' +
-      '<button class="link-btn wide-link muted-link" style="margin-top:6px" id="btnClear">清空所有记账记录</button>';
+      '<input type="file" id="importFile" accept=".json,application/json" hidden>';
     $('backupCard').innerHTML = html;
     $('btnExport').onclick = doExport;
     $('btnClear').onclick = function () {
@@ -1579,8 +1551,8 @@
   window.App = {
     $: $, esc: esc, yuan: yuan, today: today, bizToday: bizToday, settings: settings, toast: toast, hhmm: hhmm, SESSION_NAME: SESSION_NAME,
     hideToast: hideToast, fixMain: fixMainSku, costPct: costPct, costRule: costRule, profitHtml: profitHtml, openCost: openCost, setCost: setCost, saveTotal: saveTotal, undoTotal: undoTotal, openTotal: openTotal, tapped: tapped, totalNote: totalNote,
-    quickBuys: quickBuys, buyIcon: buyIcon, dupBuy: dupBuy, addBuy: addBuy, KIND_TIP: KIND_TIP, renderCalcBody: renderCalcBody, catName: catName, openSheet: openSheet, closeSheet: closeSheet, purchaseText: purchaseText, unitOfProduct: unitOfProduct,
-    mainUnit: mainUnit, tip: tip, pageHead: pageHead, heroBlock: heroBlock, statsBlock: statsBlock, moneyB: moneyB, ring: ring, bigMoney: bigMoney, hoursRows: hoursRows, ic: I.svg, cb: cb, customCats: customCats, buyCats: buyCats, buyCat: buyCat, openCatEditor: openCatEditor, prodIcon: prodIcon, mascot: I.mascot, needBackup: needBackup, daysSinceBackup: daysSinceBackup,
+    quickBuys: quickBuys, buyTiles: buyTiles, isOnce: isOnce, catOfName: catOfName, ownBuy: ownBuy, BUY_USE: BUY_USE, BUY_ONCE: BUY_ONCE, buyIcon: buyIcon, dupBuy: dupBuy, addBuy: addBuy, KIND_TIP: KIND_TIP, catName: catName, openSheet: openSheet, closeSheet: closeSheet, purchaseText: purchaseText, unitOfProduct: unitOfProduct,
+    mainUnit: mainUnit, tip: tip, equipAsk: equipAsk, pageHead: pageHead, heroBlock: heroBlock, statsBlock: statsBlock, moneyB: moneyB, ring: ring, bigMoney: bigMoney, hoursRows: hoursRows, ic: I.svg, cb: cb, customCats: customCats, buyCats: buyCats, buyCat: buyCat, openCatEditor: openCatEditor, prodIcon: prodIcon, mascot: I.mascot, needBackup: needBackup, daysSinceBackup: daysSinceBackup,
     show: function (p) { show(p); }, page: function () { return state.page; },
     PURCHASE_CATS: PURCHASE_CATS,
     // 在别处（比如「+」记一笔）记完账后，把当前页面重画一遍，不跳回顶部

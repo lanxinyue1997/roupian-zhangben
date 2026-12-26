@@ -268,3 +268,39 @@ test('说明书：称呼、家里人交代的话、看板和最近的账都写�
   assert.match(sp, /「\+」/);
   assert.doesNotMatch(sp, /\n\n\n/);
 });
+
+test('回话：结论、分条、下一步按钮；星号和序号去掉，太长的按钮不要', () => {
+  const r = Ai.normalize({ main: '**这个月剩下 ¥1234**', points: ['1. 收了：¥4000', '- 买材料：¥2766', '', 5], reply: '早点歇着', ask: '', next: ['钱花在哪了', '钱花在哪了', { text: '带我去看', go: 'board' }, { go: 'backup' }, { text: '去乱七八糟的地方', go: 'http://x' }, '一二三四五六七八九十一二三四五六七八九十一二三'] }, ctx);
+  assert.equal(r.main, '这个月剩下 ¥1234');
+  assert.deepEqual(r.points.slice(0, 2), ['收了：¥4000', '买材料：¥2766']);
+  assert.equal(r.reply, '早点歇着');
+  assert.deepEqual(r.next, [{ t: '钱花在哪了' }, { t: '带我去看', go: 'board' }, { t: '去存一份', go: 'backup' }]);
+  assert.deepEqual(Ai.normalize({ next: [{ text: '看看', go: 'constructor' }] }, ctx).next, [{ t: '看看' }]);
+});
+
+test('回话：写成一大段也拆开；短的闲聊不拆；同一个问题不重复', () => {
+  const r = Ai.normalize({ reply: '一碗成本大概 4 块。\n1. 肉：3 块\n2、配料：1 块\n这是估的。' }, ctx);
+  assert.equal(r.main, '一碗成本大概 4 块。');
+  assert.deepEqual(r.points, ['肉：3 块', '配料：1 块']);
+  assert.equal(r.reply, '这是估的。');
+  const chat = Ai.normalize({ reply: '好呀，多穿点。' }, ctx);
+  assert.deepEqual([chat.main, chat.points, chat.reply], ['', [], '好呀，多穿点。']);
+  const same = Ai.normalize({ main: '要核对一下', reply: '有一笔像记重了。要删掉吗？', ask: '要删掉吗？' }, ctx);
+  assert.deepEqual([same.reply, same.ask], ['有一笔像记重了。', '要删掉吗？']);
+  // 第一句太长就不当结论，原样留着，一个字不丢
+  const long = '这句话特别长'.repeat(12) + '。';
+  assert.equal(Ai.normalize({ reply: long }, ctx).main + Ai.normalize({ reply: long }, ctx).reply, long);
+});
+
+test('记住家里的事：不重复记，只能忘掉已经记住的', () => {
+  const c = Object.assign({}, ctx, { facts: [{ id: 'm1', text: '猪肉 15 块一斤' }] });
+  const r = Ai.normalize({ items: [{ kind: 'remember', text: '猪肉 15 块一斤' }, { kind: 'remember', text: '周三不出摊' }, { kind: 'forget', id: 'm1' }, { kind: 'forget', id: 'm9' }] }, c);
+  assert.deepEqual(r.items, [{ kind: 'remember', text: '周三不出摊' }, { kind: 'forget', id: 'm1' }]);
+  assert.equal(r.skipped.length, 1);
+  assert.match(Ai.systemPrompt(Object.assign({}, ctx2, { facts: c.facts })), /m1\|猪肉 15 块一斤/);
+});
+
+test('摊上的品类：能加能藏，记得是材料还是工具大件', () => {
+  const r = Ai.normalize({ items: [{ kind: 'cat', op: 'add', dir: 'buy', name: '豆腐' }, { kind: 'cat', op: 'add', dir: 'buy', name: '冰柜', tool: true }, { kind: 'cat', op: 'add', dir: '乱写', name: '加油' }] }, ctx);
+  assert.deepEqual(r.items.map(x => [x.dir, x.name, x.tool]), [['buy', '豆腐', undefined], ['buy', '冰柜', true], ['out', '加油', undefined]]);
+});
