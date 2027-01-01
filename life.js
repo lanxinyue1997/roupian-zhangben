@@ -37,6 +37,16 @@
     who = String(who || '').trim() || '别人';
     return { borrow: '借了 ' + who + ' 的钱', repay: '还了 ' + who + ' 的钱', lend: who + ' 借了我的钱', collect: who + ' 还了我的钱' }[cat];
   }
+  /** 人名标签：椭圆底 + 名字最后一个字当头像，同一个人颜色不变 */
+  function personTag(who) {
+    var w = String(who || '').trim(), none = !w || w === '没写名字', n = 0;
+    for (var i = 0; i < w.length; i++) n = (n * 37 + w.charCodeAt(i) * 7) % 1009;
+    return '<span class="man ' + (none ? 'pn' : 'p' + n % 6) + '" data-a="' + (none ? '?' : esc(Array.from(w).pop())) + '"><span>' + esc(none ? '没写名字' : w) + '</span></span>';
+  }
+  function loanHtml(cat, who) {
+    var t = personTag(who);
+    return { borrow: '借了' + t + '的钱', repay: '还了' + t + '的钱', lend: t + '借了我的钱', collect: t + '还了我的钱' }[cat];
+  }
   function loanDir(cat) { return cat === 'borrow' || cat === 'collect' ? 'in' : 'out'; }
   // 营收：一天一个总数，或者另外多收的一笔（没点的现金、卖了别的）
   var BIZ_IN = [['total', '一共收了', 'receipt', 'r'], ['more', '另外多收的', 'coinIn', 'o']];
@@ -218,19 +228,19 @@
   function whoChips() {
     var box = $('enWho'); if (!box) return;
     var sm = C.loanSummary(S.get().records), list = [], head = '常用';
-    if (E.cat === 'repay') { head = '我欠'; list = sm.owe.map(function (x) { return [x.who, x.who + ' ' + yuan(x.fen)]; }); }
-    else if (E.cat === 'collect') { head = '欠我'; list = sm.owed.map(function (x) { return [x.who, x.who + ' ' + yuan(x.fen)]; }); }
+    if (E.cat === 'repay') { head = '我欠'; list = sm.owe.map(function (x) { return [x.who, yuan(x.fen)]; }); }
+    else if (E.cat === 'collect') { head = '欠我'; list = sm.owed.map(function (x) { return [x.who, yuan(x.fen)]; }); }
     else {
       var seen = {};
       S.get().records.slice().reverse().forEach(function (r) {
         var w = String(r.who || '').trim();
-        if (!r.deleted && r.type === 'life' && w && !seen[w] && list.length < 8) { seen[w] = 1; list.push([w, w]); }
+        if (!r.deleted && r.type === 'life' && w && !seen[w] && list.length < 8) { seen[w] = 1; list.push([w, '']); }
       });
     }
     list = list.filter(function (x) { return x[0] !== '没写名字'; });
     box.hidden = !list.length;
     box.innerHTML = '<span>' + head + '</span>' + list.map(function (x) {
-      return '<button data-who="' + esc(x[0]) + '">' + esc(x[1]) + '</button>';
+      return '<button data-who="' + esc(x[0]) + '">' + personTag(x[0]) + (x[1] ? ' ' + x[1] : '') + '</button>';
     }).join('');
     markWho();
   }
@@ -523,7 +533,7 @@
         d.items.map(function (r) {
           var c = findCat('life', r.dir === 'in' ? 'in' : 'out', r.cat), loan = C.isLoan(r);
           return '<div class="list-item tap" data-ledit="' + r.id + '" role="button" tabindex="0" aria-label="改这一笔">' + catBubble(c, 20) +
-            '<div class="li-main"><span class="li-t">' + esc(loan ? loanPhrase(r.cat, r.who) : c[1]) + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span>' +
+            '<div class="li-main"><span class="li-t">' + (loan ? loanHtml(r.cat, r.who) : esc(c[1])) + (r.note ? '<span class="li-note">' + esc(r.note) + '</span>' : '') + '</span>' +
             (loan ? '<span class="li-s">不计收支</span>' : '') + '</div>' +
             '<span class="amt' + (loan ? ' loan' : r.dir === 'in' ? ' up' : '') + '">' + (r.dir === 'in' ? '+' : '-') + C.fmt(r.amountFen) + '</span>' +
             '<span class="chev">' + ic('down', 18) + '</span></div>';
@@ -601,19 +611,21 @@
   function loanCard() {
     var s = C.loanSummary(S.get().records);
     if (!s.any) return '';
-    function rows(list, mine) {
-      return list.map(function (x) {
-        return '<div class="loan-row"><span>' + esc(mine ? '欠 ' + x.who : x.who + ' 欠我') + '</span><b>' + yuan(x.fen) + '</b></div>';
+    // 一个人一块：名字标签、还差多少，下面一条槽填的是已经还了多少
+    function part(list, mine) {
+      if (!list.length) return '';
+      return '<div class="loan-h"><b>' + (mine ? '我欠的' : '欠我的') + '</b><span>' + list.length + ' 人 · ' + yuan(mine ? s.oweFen : s.owedFen) + '</span></div>' + list.map(function (x) {
+        var p = s.people[x.who], all = mine ? p.borrow : p.lend, back = mine ? p.repay : p.collect;
+        return '<div class="loan-p ' + (mine ? 'owe' : 'owed') + '"><div class="lp-t">' + personTag(x.who) + '<b>' + yuan(x.fen) + '</b></div>' +
+          '<div class="lp-bar"><i style="width:' + (back ? Math.max(3, Math.round(back * 100 / all)) : 0) + '%"></i></div>' +
+          '<div class="lp-s"><span>' + (back ? '还了 ' + yuan(back) : '还没还过') + '</span><span>一共借了 ' + yuan(all) + '</span></div></div>';
       }).join('');
     }
+    var done = Object.keys(s.people).filter(function (w) { return !s.people[w].oweFen && !s.people[w].owedFen; });
     return '<div class="card loan-card"><div class="card-title">借钱还钱' +
       A.tip('按人分开算，所有日子加在一起：我欠某人 = 借他的 − 还他的；某人欠我 = 借给他的 − 他还我的。只按账本里记过的算，以前借的没记过的话，这里会算少。这些钱不算进收入、支出和结余。') + '</div>' +
-      '<div class="kv"><div><span>我还欠别人</span><b>' + yuan(s.oweFen) + '</b></div>' +
-      '<div><span>别人还欠我</span><b>' + yuan(s.owedFen) + '</b></div></div>' +
-      (s.owe.length ? '<div class="loan-h">我欠的</div>' + rows(s.owe, true) : '') +
-      (s.owed.length ? '<div class="loan-h">欠我的</div>' + rows(s.owed, false) : '') +
-      (s.settled ? '<div class="loan-sub">已经两清的：' + s.settled + ' 人</div>' : '') +
-      '<div class="loan-sub">记借钱还钱：点下面的「+」→「借还」</div></div>';
+      part(s.owed, false) + part(s.owe, true) +
+      (done.length ? '<div class="loan-done"><em>两清</em>' + done.map(personTag).join('') + '</div>' : '') + '</div>';
   }
 
   document.getElementById('page-ledger').addEventListener('click', function (e) {
@@ -630,6 +642,6 @@
     if (ed) { var rr = S.get().records.filter(function (q) { return q.id === ed.dataset.ledit && !q.deleted; })[0]; if (rr) edit(rr); }
   });
 
-  window.Life = { open: open, close: close, edit: edit, renderLedger: renderLedger, monthBars: monthBars, LIFE: LIFE,
+  window.Life = { personTag: personTag, loanHtml: loanHtml, open: open, close: close, edit: edit, renderLedger: renderLedger, monthBars: monthBars, LIFE: LIFE,
     cats: function (dir) { return catsOf('life', dir); }, findCat: findCat };
 })();

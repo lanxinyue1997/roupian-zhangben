@@ -3,7 +3,7 @@
  * 第一次打开时，把页面文件存一份在手机里；之后打开都直接用手机里这份，没网、网慢也能马上打开。
  * 每次更新代码，把下面的版本号 +1：手机在后台下好新版以后，页面底部会提示「有新版本了」，点「刷新」才换上。
  */
-var VERSION = 'zhangben-v24';
+var VERSION = 'zhangben-v25';
 var FILES = [
   './', './index.html', './style.css', './calc.js', './store.js', './icons.js', './cicons.js', './stall.js', './board.js', './app.js', './ledger.js', './life.js', './ai-core.js', './ai.js', './manifest.json',
   './icons/suitanji-180.png', './icons/suitanji-192.png', './icons/suitanji-512.png',
@@ -18,9 +18,10 @@ self.addEventListener('install', function (e) {
   // 不马上接管：等页面说「可以换了」（用户点了刷新，或者页面本来就是新版）
 });
 
+// 换上新版后，删掉自己以前的旧版本。只删自己的（zhangben- 开头）：同一个网址下还有别的小网页，它们的离线文件不能碰
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return k !== VERSION; }).map(function (k) { return caches.delete(k); }));
+    return Promise.all(keys.filter(function (k) { return k !== VERSION && k.indexOf('zhangben-') === 0; }).map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
 

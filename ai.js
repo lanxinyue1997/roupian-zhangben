@@ -726,7 +726,7 @@
     if (C.isLoan(r)) {
       var who = r.who || '别人';
       var t = { borrow: '借了 ' + who + ' 的钱', repay: '还了 ' + who + ' 的钱', lend: who + ' 借了我的钱', collect: who + ' 还了我的钱' }[r.cat];
-      return { icon: lc[2], tone: lc[3], book: '借还', title: t, sub: '不计收支 · ' + dayText(r.date), fen: r.amountFen, isIn: r.dir === 'in', loan: true };
+      return { icon: lc[2], tone: lc[3], book: '借还', title: t, html: window.Life.loanHtml(r.cat, r.who), sub: '不计收支 · ' + dayText(r.date), fen: r.amountFen, isIn: r.dir === 'in', loan: true };
     }
     return { icon: lc[2], tone: lc[3], book: '家里' + (r.dir === 'in' ? '收入' : '支出'), title: lc[1] + (r.note ? '·' + r.note : ''),
       sub: dayText(r.date), fen: r.amountFen, isIn: r.dir === 'in' };
@@ -737,7 +737,7 @@
     var f = cardInfo(r), gone = !!r.deleted;
     return '<div class="ai-rec' + (gone ? ' gone' : '') + '">' +
       A.cb(f.icon, f.tone, 22) +
-      '<div class="ar-main"><small class="ar-book">' + f.book + '</small><b>' + esc(f.title) + '</b><small>' + esc(f.sub) + '</small></div>' +
+      '<div class="ar-main"><small class="ar-book">' + f.book + '</small><b>' + (f.html || esc(f.title)) + '</b><small>' + esc(f.sub) + '</small></div>' +
       '<span class="ar-amt' + (f.isIn && !f.loan ? ' up' : '') + (f.loan ? ' loan' : '') + '">' + (f.isIn ? '+' : '-') + C.fmt(f.fen) + '</span>' +
       (gone ? '<div class="ar-acts"><span class="ar-gone">已删除</span><button type="button" data-aiundo="' + id + '">找回来</button></div>'
         : '<div class="ar-acts"><button type="button" data-aidel="' + id + '" aria-label="删掉这一笔">' + ic('trash', 18) + '删</button>' +
