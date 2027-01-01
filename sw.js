@@ -3,9 +3,9 @@
  * 第一次打开时，把页面文件存一份在手机里；之后打开都直接用手机里这份，没网、网慢也能马上打开。
  * 每次更新代码，把下面的版本号 +1：手机在后台下好新版以后，页面底部会提示「有新版本了」，点「刷新」才换上。
  */
-var VERSION = 'zhangben-v27';
+var VERSION = 'zhangben-v28';
 var FILES = [
-  './', './index.html', './style.css', './calc.js', './store.js', './check.js', './icons.js', './cicons.js', './stall.js', './board.js', './app.js', './ledger.js', './life.js', './tidy.js', './ai-core.js', './ai.js', './manifest.json',
+  './', './index.html', './style.css', './calc.js', './store.js', './check.js', './icons.js', './cicons.js', './stall.js', './board.js', './app.js', './ledger.js', './life.js', './tidy.js', './speech.js', './voice.js', './voice/worker.js', './voice/sherpa.js', './voice/asr.js', './voice/tokens.txt', './ai-core.js', './ai.js', './manifest.json',
   './icons/suitanji-180.png', './icons/suitanji-192.png', './icons/suitanji-512.png',
   './fonts/barlow-500.woff2', './fonts/barlow-600.woff2', './fonts/barlow-700.woff2'
 ];
@@ -35,6 +35,7 @@ self.addEventListener('message', function (e) {
 self.addEventListener('fetch', function (e) {
   var req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;   // AI 这类别家的网址不管
+  if (/\/voice\/p\d\.bin$/.test(new URL(req.url).pathname)) return;   // 语音包（54 MB）voice/worker.js 自己存在 yanji-ear-1，和砚记共用，这里别再存一份
   e.respondWith(caches.open(VERSION).then(function (c) {
     return c.match(req, { ignoreSearch: true }).then(function (hit) {
       if (hit) return hit;

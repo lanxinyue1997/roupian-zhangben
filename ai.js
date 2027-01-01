@@ -9,6 +9,7 @@
 (function () {
   'use strict';
   var C = window.Calc, S = window.Store, A = window.App, Core = window.AiCore, I = window.Icons;
+  var V = window.Voice;   // 按住说话
   var $ = A.$, esc = A.esc, yuan = A.yuan, ic = A.ic;
 
   var KEY = 'zhangben-ai-v1';             // 钥匙、模型、聊天记录：只在这部手机
@@ -332,9 +333,9 @@
       return '你：' + [m.main].concat(m.points || [], m.text).filter(Boolean).join('；') + (m.ask ? ' ' + m.ask : '') + (did.length ? '（已经做了：' + did.slice(0, 8).join('；') + '）' : '') + (m.pend && !m.pend.done ? '（列给用户看了，还没点「就这么办」：' + (m.pend.rows ? m.pend.rows.slice(0, 12).map(function (x) { return x.a + '，' + x.b; }).join('；') + (m.pend.rows.length > 12 ? '……一共 ' + m.pend.rows.length + ' 笔' : '') : m.pend.lines.join('；')) + '）' : '');
     }).join('\n');
   }
-  function ask(text, history, pic) {
+  function ask(text, history, pic, voice) {
     var key = cfg().key, hist = histText(history), rounds = 0;
-    var words = (hist ? '前面说过（只作参考，做过的不要再做一遍）：\n' + hist + '\n\n' : '') + '这次用户' + (pic ? '发来一张截图' + (text ? '，说：' + text : '，看看上面是哪天、一共收了多少，记上') : '说：' + text);
+    var words = (hist ? '前面说过（只作参考，做过的不要再做一遍）：\n' + hist + '\n\n' : '') + '这次用户' + (pic ? '发来一张截图' + (text ? '，说：' + text : '，看看上面是哪天、一共收了多少，记上') : voice ? '说（语音转的字，难免有同音错字，按读音和摆摊的意思理解。「买」「卖」最容易听反：猪肉、粉、菜、调料、碗、煤气这些是买来用的，菜单上的东西才是卖的；金额拿不准就先问一句）：' + text : '说：' + text);
     function go(look) {
       var ctx = context(look);
       var body = {
@@ -848,7 +849,7 @@
    * 还没连上 DeepSeek 的，先让她填钥匙，连上了接着做。
    */
   function open(o) {
-    o = o && (o.ask || o.shot) ? o : null;
+    var say = o && o.mic && V.able(); o = o && (o.ask || o.shot) ? o : null;
     if (!isOpen()) {
       A.hideToast();
       var box = document.createElement('div');
@@ -861,12 +862,13 @@
     }
     if (o && !chatReady()) { waiting = o; A.toast('先连上小管家，连上了接着弄', 4000); return; }
     if (o) { begin(o); return; }
+    if (say && chatReady()) { V.tap(); return; }   // 点的是首页的红话筒：打开就录
     var ta = $('aiText'); if (ta) ta.focus();   // 直接弹出键盘，点上面的话筒就能说
   }
   function begin(o) { if (o.ask) send(o.ask); else pickShot(); }
   function close() {
     var box = $('aiPage'); if (!box) return;
-    box.remove(); document.body.classList.remove('ai-open'); setup = false; waiting = null;
+    V.rest(); phase = ''; box.remove(); document.body.classList.remove('ai-open'); setup = false; waiting = null;
     A.refresh();
   }
   window.addEventListener('popstate', function () { if (isOpen()) close(); });
@@ -885,19 +887,34 @@
             chips().map(function (x) { return '<button type="button" data-' + (x.fill ? 'aiex' : 'aisay') + '="' + esc(x.t) + '">' + esc(x.t) + '</button>'; }).join('') +
             '<button type="button" data-aimanual="1">' + ic('pen', 16) + '手动记一笔</button></div>' +
           '<input type="file" id="aiFile" accept="image/*" hidden>' +
-          '<div class="ai-input"><textarea id="aiText" rows="1" maxlength="500" enterkeyhint="send" placeholder="想问什么、记什么，说一句" aria-label="想记什么"></textarea>' +
-            '<button class="ai-send" id="aiSend" aria-label="发送">' + ic('send', 22) + '</button></div>' +
-          '<div class="ai-note">' + ic('mic', 14) + '点输入法上的话筒，直接说话就行。说的话和账本会发给 DeepSeek。</div>' +
+          '<div class="ai-input" id="aiIn"><textarea id="aiText" rows="1" maxlength="500" enterkeyhint="send" placeholder="想问什么、记什么，说一句" aria-label="想记什么"></textarea>' +
+            '<div class="vo" id="aiVo" hidden><button type="button" id="aiVx" aria-label="不发了">' + ic('x', 22, 2.4) + '</button><div class="vo-w" aria-hidden="true">' + Array(25).join('<i></i>') + '</div><small role="status"></small></div>' +
+            '<button class="ai-send" id="aiSend"></button></div>' +
+          '<div class="ai-note">' + ic('mic', 14) + (V.able() ? '按住话筒说，松开就发。' : '点输入法上的话筒，直接说话就行。') + '说的话和账本会发给 DeepSeek。</div>' +
         '</div>' : '');
     renderBody();
     var ta = $('aiText');
     if ($('aiFile')) $('aiFile').onchange = function () { var f = this.files && this.files[0]; this.value = ''; if (f) sendShot(f); };
     if (ta) {
-      ta.value = keep;
-      ta.oninput = function () { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; };
+      ta.value = keep; phase = ''; turn(); V.mark(); V.bind($('aiSend'), mic, { draw: talk, wave: wave }, function (t, sec) { send(t, false, sec); });
+      ta.oninput = function () { turn(); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; };
       ta.onkeydown = function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
     }
   }
+
+  // 右边那颗圆按钮：没打字时是话筒，打了字就是发送。说话那一套在 voice.js
+  var phase = '';
+  function mic() { var t = $('aiText'); return !!phase || V.able() && !(t && t.value.trim()); }
+  function turn() {
+    var g = $('aiSend'); if (!g) return; var k = phase ? phase === 'hear' ? 'wait' : 'rec' : mic() ? 'mic' : 'send'; if (g.dataset.k === k) return; g.dataset.k = k;
+    g.innerHTML = k === 'wait' ? '<i></i>' : ic(k === 'mic' ? 'mic' : 'send', k === 'mic' ? 25 : 22, k === 'mic' ? 2.1 : undefined); g.setAttribute('aria-label', { mic: '按住说话', rec: '说完了，发送', wait: '在认字', send: '发送' }[k]);
+  }
+  function talk(s) {
+    var was = phase, v = $('aiVo'), t = $('aiText'); phase = s === 'up' ? 'on' : s; if (!v) { phase = ''; return; } if (phase && !was && document.activeElement === t) t.blur();
+    $('aiIn').classList.toggle('rec', !!phase); v.hidden = !phase; v.className = 'vo ' + s; turn(); if (phase && !was) wave([], 0);
+    v.querySelector('small').textContent = { open: '在开话筒…', on: V.hold() ? '松开就发，上滑不发' : '说完点右边的红按钮', up: '松开就不发了', hear: '在认字…' }[s] || '';
+  }
+  function wave(l, s) { var v = $('aiVo'); if (!v) return; var b = v.querySelectorAll('.vo-w i'); for (var i = 0; i < b.length; i++) b[i].style.height = Math.round(4 + (l[l.length - b.length + i] || 0) * 21) + 'px'; if (phase === 'on' && s >= 50) v.querySelector('small').textContent = '还能说 ' + Math.max(0, Math.ceil(60 - s)) + ' 秒'; }
 
   /** 输入框上面的小按钮，跟着现在的情况变。fill：先填进输入框，改了数再发；别的点一下就问 */
   function chips() {
@@ -937,7 +954,7 @@
     var call = esc((c.callName || '').trim());
     html += hello(call, !c.msgs.length);
     c.msgs.forEach(function (m, i) {
-      if (m.role === 'user') { html += '<div class="ai-msg me"><div class="ai-bub">' + (m.pic ? '<span class="ai-pic">' + ic('receipt', 18) + '收款截图</span>' : '') + esc(m.text) + '</div></div>'; return; }
+      if (m.role === 'user') { html += '<div class="ai-msg me"><div class="ai-bub">' + (m.pic ? '<span class="ai-pic">' + ic('receipt', 18) + '收款截图</span>' : '') + (m.voice ? '<span class="ai-pic">' + ic('mic', 16) + m.voice + '″</span>' : '') + esc(m.text) + '</div></div>'; return; }
       var inner = '', last = i === c.msgs.length - 1 && !busy;
       if (m.main) inner += '<div class="ai-bub ai-main">' + money(m.main) + '</div>';
       if (m.err || !m.main && !(m.points || []).length) inner += textHtml(m, i);
@@ -980,7 +997,7 @@
       '<div class="field"><label for="aiKey">DeepSeek 的钥匙（API key）</label><input id="aiKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-…"></div>' +
       (hasKey() ? '<p class="ai-priv">现在用的是 ' + esc(maskKey(cfg().key)) + '，新的试通了才会换掉。</p>' : '') +
       '<button class="btn btn-red big wide" id="aiKeyOk">保存并试一下</button>' +
-      '<p class="ai-priv">钥匙只存在这部手机里，导出备份时不会带上。你说的话、发的截图和账本里的记录（卖了多少、买了什么、出摊时间、家里的账）会发给 DeepSeek，它看了才能帮你查账、改账；DeepSeek 按用量收费。</p></div>';
+      '<p class="ai-priv">钥匙只存在这部手机里，导出备份时不会带上。你说的话（语音先在手机里变成字，声音不发出去）、发的截图和账本里的记录（卖了多少、买了什么、出摊时间、家里的账）会发给 DeepSeek，它看了才能帮你查账、改账；DeepSeek 按用量收费。</p></div>';
   }
   function bindSetup() {
     var b = $('aiKeyOk'); if (!b) return;
@@ -1005,21 +1022,21 @@
 
   // ---------- 说一句 ----------
   // again：上次没成功，再试一次（那句话已经在聊天里了）
-  function send(textArg, again) {
+  function send(textArg, again, voice) {
     var ta = $('aiText');
     var text = (textArg !== undefined ? textArg : (ta ? ta.value : '')).trim();
     if (!text || busy) return;
     var c = cfg();
     // 点过「再试一次」的，那句话已经在最后了，不用再算进「前面说过」
     var history = c.msgs.filter(function (m) { return !m.err; });
-    if (again) { var last = history[history.length - 1]; if (last && last.role === 'user' && last.text === text) history.pop(); }
-    else { c.msgs.push({ role: 'user', text: text }); saveCfg(c); }
+    if (again) { var last = history[history.length - 1]; if (last && last.role === 'user' && last.text === text) { voice = last.voice; history.pop(); } }
+    else { c.msgs.push({ role: 'user', text: text, voice: voice || undefined }); saveCfg(c); }
     if (ta && textArg === undefined) { ta.value = ''; ta.style.height = 'auto'; }
-    run(text, history, null);
+    turn(); run(text, history, null, voice);
   }
-  function run(text, history, pic) {
+  function run(text, history, pic, voice) {
     busy = true; renderBody();
-    ask(text, history, pic).then(function (out) {
+    ask(text, history, pic, voice).then(function (out) {
       busy = false;
       var r = out.result, big = needAsk(r.items), done = big ? { ids: [], acts: [], skipped: [] } : apply(r.items);
       var did = done.ids.length || done.acts.length;
@@ -1098,7 +1115,7 @@
       URL.revokeObjectURL(url);
       var c = cfg(), history = c.msgs.filter(function (m) { return !m.err; });
       c.msgs.push({ role: 'user', text: text, pic: 1 }); saveCfg(c);
-      if (ta) ta.value = '';
+      if (ta) ta.value = ''; turn();
       run(text, history, cv.toDataURL('image/jpeg', 0.85));
     };
     img.src = url;
@@ -1134,8 +1151,9 @@
     var b;
     if (e.target.closest('#aiBack')) { if (history.state && history.state.ai) history.back(); else close(); return; }
     if (e.target.closest('#aiSet')) { if (history.state && history.state.ai) history.back(); else close(); A.show('shop'); setTimeout(function () { var cc = $('aiCard'); if (cc) cc.scrollIntoView({ block: 'center' }); }, 60); return; }
-    if (e.target.closest('#aiSend')) { send(); return; }
-    if ((b = e.target.closest('[data-aiex]'))) { var ta = $('aiText'); ta.value = b.dataset.aiex; ta.focus(); return; }
+    if (e.target.closest('#aiSend')) { if (!mic() && !V.busy()) send(); return; }
+    if (e.target.closest('#aiVx')) { V.cancel(); return; }
+    if ((b = e.target.closest('[data-aiex]'))) { var ta = $('aiText'); ta.value = b.dataset.aiex; turn(); ta.focus(); return; }
     if ((b = e.target.closest('[data-aisay]'))) { send(b.dataset.aisay); return; }
     if ((b = e.target.closest('[data-ainext]'))) {
       var q = b.dataset.ainext.split('|'), nm = cfg().msgs[Number(q[0])], nx = nm && nm.next && nm.next[Number(q[1])];
@@ -1176,7 +1194,7 @@
       '<span class="ae-mic">' + ic('mic', 20, 2.2) + '</span>';
   }
   var ent = $('aiEntry');
-  if (ent) ent.addEventListener('click', function () { open(); });
+  if (ent) ent.addEventListener('click', function (e) { open(e.target.closest('.ae-mic') ? { mic: 1 } : null); });
 
   // ---------- 「店铺」里的设置卡片 ----------
   function renderShopCard() {
@@ -1193,6 +1211,7 @@
         '<div class="field"><label for="aiModel">模型（一般不用动）</label><input id="aiModel" autocomplete="off" spellcheck="false" placeholder="自动（一般空着）" value="' + esc(c.model && c.model !== 'deepseek-chat' ? c.model : '') + '"></div>' +
         '<div class="field"><label for="aiBase">接口地址（一般不用动）</label><input id="aiBase" autocomplete="off" spellcheck="false" inputmode="url" value="' + esc(c.base || DEF.base) + '"></div>' +
         (c.msgs.length ? '<button class="btn btn-ghost wide" data-ai="clear">清空聊天</button>' : '') +
+        (V.has() ? '<button class="btn btn-ghost wide" style="margin-top:8px" data-ai="ear">删掉语音包，腾出 ' + V.MB + ' MB</button>' : '') +
         (c.key ? '<div class="row2 ai-key2"><button class="btn btn-ghost" data-ai="key">换钥匙</button><button class="btn btn-ghost" data-ai="forget">删掉钥匙</button></div>' : '') +
       '</details>';
     el.querySelectorAll('[data-aiforget]').forEach(function (b) {
@@ -1207,6 +1226,7 @@
         var c2 = cfg(), act = b.dataset.ai;
         if (act === 'key') { open(); setup = true; draw(); }
         else if (act === 'clear') { c2.msgs = []; saveCfg(c2); A.toast('聊天记录清空了（记上的账还在）'); renderShopCard(); }
+        else if (act === 'ear') { if (!confirm('删掉语音包？下次想用语音，要重新下一次。')) return; V.drop().then(function () { A.toast('语音包删掉了'); renderShopCard(); }); }
         else if (act === 'forget') { if (!confirm('删掉这部手机里的 DeepSeek 钥匙？')) return; delete c2.key; saveCfg(c2); A.toast('钥匙删掉了'); renderShopCard(); renderEntry(); }
       };
     });
