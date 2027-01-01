@@ -3,7 +3,7 @@
  * 第一次打开时，把页面文件存一份在手机里；之后打开都直接用手机里这份，没网、网慢也能马上打开。
  * 每次更新代码，把下面的版本号 +1：手机在后台下好新版以后，页面底部会提示「有新版本了」，点「刷新」才换上。
  */
-var VERSION = 'zhangben-v26';
+var VERSION = 'zhangben-v27';
 var FILES = [
   './', './index.html', './style.css', './calc.js', './store.js', './check.js', './icons.js', './cicons.js', './stall.js', './board.js', './app.js', './ledger.js', './life.js', './tidy.js', './ai-core.js', './ai.js', './manifest.json',
   './icons/suitanji-180.png', './icons/suitanji-192.png', './icons/suitanji-512.png',

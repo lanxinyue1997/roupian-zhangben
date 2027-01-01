@@ -123,7 +123,10 @@
     E = { sub: '', book: opt.book || lastBook || (S.get().records.some(function (r) { return !r.deleted && r.type === 'life'; }) ? 'life' : 'biz'), dir: 'out', cat: null, expr: '', date: A.today(), note: '', who: '', kind: null, bcat: '' };
     if (E.book === 'biz') E.date = A.bizToday();
     if (opt.date) E.date = opt.date;
+    if (opt.dir) E.dir = opt.dir;
     pickDefaultCat();
+    if (opt.cat) E.cat = opt.cat;
+    if (opt.who) E.who = opt.who;
     var r = opt.edit;
     if (r) {
       // 改一笔：把原来的金额、分类、日期、备注都填好。记错账本的，点上面直接换过去（营收那几种不能换）
@@ -642,7 +645,7 @@
     var head = A.heroBlock({ label: mnum + '月支出', fen: R.outFen, sub: '生活开销，不算摆摊进货' }) +
       A.statsBlock([['收入', A.moneyB(R.inFen)], ['结余' + A.tip(BAL_TIP), A.moneyB(R.balanceFen)]]);
     if (!R.days.length) {
-      return { head: head, body: '<div class="card empty">' + A.mascot(88) + '<p>这个月还没记生活账。<br>点下面中间的「+」记一笔。</p></div>' + loanCard() };
+      return { head: head, body: loanCard() + '<div class="card empty">' + A.mascot(88) + '<p>这个月还没记生活账。<br>点下面中间的「+」记一笔。</p>' + lastMonthBtn(ym) + '</div>' };   // 月初本月是空的：借还放最前面
     }
     var html = lifeCal(R, cells, td) + rankCard(R.byCat, R.outFen, R.inFen);
     html += loanCard();
@@ -656,6 +659,11 @@
     return { head: head, body: html };
   }
 
+  /** 这个月是空的（月初常这样）：给个按钮，直接去看上一个记过账的月份 */
+  function lastMonthBtn(ym) {
+    var m = S.get().records.reduce(function (t, r) { var k = r.date ? r.date.slice(0, 7) : ''; return !r.deleted && r.type === 'life' && k < ym && k > t ? k : t; }, '');
+    return m ? '<button type="button" class="btn btn-ghost em-go" data-lgo="' + m + '">看' + (m.slice(0, 4) === ym.slice(0, 4) ? '' : m.slice(0, 4) + '年') + Number(m.slice(5)) + '月的账</button>' : '';
+  }
   /** 一笔生活账一行，点了能改。when：写日期（按分类看的时候） */
   function lifeRow(r, when) {
     var c = findCat('life', r.dir === 'in' ? 'in' : 'out', r.cat), loan = C.isLoan(r);
@@ -773,21 +781,56 @@
   function loanCard() {
     var s = C.loanSummary(S.get().records);
     if (!s.any) return '';
-    // 一个人一块：名字标签、还差多少，下面一条槽填的是已经还了多少
+    // 一个人一块：名字标签、还差多少，下面一条槽填的是已经还了多少，再下面是最近几笔：哪天、多少钱
+    function recent(who, side) {
+      var l = C.loanBook(S.get().records, who).list.filter(function (x) { return x.side === side; }).reverse(), n = l.length > 4 ? 3 : 4;
+      return '<div class="lp-l">' + l.slice(0, n).map(function (x) { return loanRow(x); }).join('') +
+        (l.length > n ? '<button type="button" class="lp-more" data-lwho="' + esc(who) + '">看全部 ' + l.length + ' 笔</button>' : '') + '</div>';
+    }
     function part(list, mine) {
       if (!list.length) return '';
       return '<div class="loan-h"><b>' + (mine ? '我欠的' : '欠我的') + '</b><span>' + list.length + ' 人 · ' + yuan(mine ? s.oweFen : s.owedFen) + '</span></div>' + list.map(function (x) {
         var p = s.people[x.who], all = mine ? p.borrow : p.lend, back = mine ? p.repay : p.collect;
-        return '<div class="loan-p ' + (mine ? 'owe' : 'owed') + '"><div class="lp-t">' + personTag(x.who) + '<b>' + yuan(x.fen) + '</b></div>' +
+        return '<div class="loan-p ' + (mine ? 'owe' : 'owed') + '"><button type="button" class="lp-t" data-lwho="' + esc(x.who) + '" aria-label="看' + esc(x.who) + '的每一笔">' + personTag(x.who) + '<b>' + yuan(x.fen) + '</b><span class="chev">' + ic('down', 18) + '</span></button>' +
           '<div class="lp-bar"><i style="width:' + (back ? Math.max(3, Math.round(back * 100 / all)) : 0) + '%"></i></div>' +
-          '<div class="lp-s"><span>' + (back ? '还了 ' + yuan(back) : '还没还过') + '</span><span>一共借了 ' + yuan(all) + '</span></div></div>';
+          '<div class="lp-s"><span>' + (back ? '还了 ' + yuan(back) : '还没还过') + '</span><span>一共借了 ' + yuan(all) + '</span></div>' + recent(x.who, mine ? 'in' : 'out') + '</div>';
       }).join('');
     }
     var done = Object.keys(s.people).filter(function (w) { return !s.people[w].oweFen && !s.people[w].owedFen; });
     return '<div class="card loan-card"><div class="card-title">借钱还钱' +
       A.tip('按人分开算，所有日子加在一起：我欠某人 = 借他的 − 还他的；某人欠我 = 借给他的 − 他还我的。只按账本里记过的算，以前借的没记过的话，这里会算少。这些钱不算进收入、支出和结余。') + '</div>' +
       part(s.owed, false) + part(s.owe, true) +
-      (done.length ? '<div class="loan-done"><em>两清</em>' + done.map(personTag).join('') + '</div>' : '') + '</div>';
+      (done.length ? '<div class="loan-done"><em>两清</em>' + done.map(function (w) { return '<button type="button" class="ld-w" data-lwho="' + esc(w) + '" aria-label="看' + esc(w) + '的每一笔">' + personTag(w) + '</button>'; }).join('') + '</div>' : '') + '</div>';
+  }
+  /** 借还的一笔：哪天、借还是还、多少。full：带星期和「记完还差多少」 */
+  function loanRow(x, full) {
+    var r = x.r, p = r.date.split('-'), y = p[0] === A.today().slice(0, 4) || (!full && r.date >= addDays(A.today(), -300)) ? '' : p[0] + '年';
+    return '<div class="lr tap" data-ledit="' + r.id + '" role="button" tabindex="0" aria-label="改这一笔"><i class="' + (x.up ? 'up' : 'back') + '">' + (x.up ? '借' : '还') + '</i>' +
+      '<span class="lr-m"><span class="lr-t"><b>' + y + Number(p[1]) + '月' + Number(p[2]) + '日</b>' + (full ? '<u>周' + WEEK.charAt(new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).getDay()) + '</u>' : '') + (r.note ? '<em>' + esc(r.note) + '</em>' : '') + '</span>' +
+      (full ? '<small>' + (x.leftFen ? '记完还差 ' + yuan(x.leftFen) : '还清了') + '</small>' : '') + '</span>' +
+      '<span class="lr-v">' + (x.up ? '' : '-') + yuan(r.amountFen) + '</span></div>';
+  }
+  /** 点人名：跟这个人的每一笔，新的在上面 */
+  function openLoan(who) {
+    var B = C.loanBook(S.get().records, who), name = who === '没写名字' ? '' : who;
+    if (!B.list.length) { A.closeSheet(); return; }
+    var html = '<h3 class="sub-h">' + personTag(who) + '</h3>', acts = '';
+    ['out', 'in'].forEach(function (k) {
+      var s = B[k], l = B.list.filter(function (x) { return x.side === k; }).reverse();
+      if (!l.length) return;
+      html += '<div class="loan-p ' + (k === 'out' ? 'owed' : 'owe') + '"><div class="lp-t"><span>' + (k === 'out' ? (s.leftFen ? '还欠我' : '都还清了') : s.leftFen ? '我还欠' : '我都还清了') + '</span><b>' + yuan(s.leftFen) + '</b></div>' +
+        '<div class="lp-bar"><i style="width:' + (s.downFen ? Math.min(100, Math.max(3, Math.round(s.downFen * 100 / (s.upFen || s.downFen)))) : 0) + '%"></i></div>' +
+        '<div class="lp-s"><span>' + (s.downN ? '还了 ' + s.downN + ' 笔 ' + yuan(s.downFen) : '还没还过') + '</span><span>借了 ' + s.upN + ' 笔 ' + yuan(s.upFen) + '</span></div></div>' +
+        '<div class="lr-all">' + l.map(function (x) { return loanRow(x, true); }).join('') + '</div>';
+      if (s.leftFen && name) acts += '<button class="btn btn-red big" data-lpay="' + (k === 'out' ? 'collect' : 'repay') + '">' + (k === 'out' ? 'TA 还钱了' : '我还钱了') + '</button>';
+    });
+    A.openSheet('<div class="lr-box">' + html + '</div><div class="lr-act"><button class="btn btn-ghost big" id="olX">关闭</button>' + acts + '</div>');
+    $('olX').onclick = A.closeSheet;
+    $('sheet').querySelectorAll('[data-lpay]').forEach(function (b) { b.onclick = function () { A.closeSheet(); open({ book: 'life', dir: 'loan', cat: b.dataset.lpay, who: name }); }; });
+    $('sheet').querySelector('.lr-box').onclick = function (e) {
+      var b = e.target.closest('[data-ledit]'), r = b && S.get().records.filter(function (q) { return q.id === b.dataset.ledit; })[0];
+      if (r) { A.closeSheet(); edit(r); }
+    };
   }
 
   document.getElementById('page-ledger').addEventListener('click', function (e) {
@@ -806,6 +849,7 @@
       return;
     }
     if ((b = e.target.closest('[data-lcat]'))) { var kc = b.dataset.lcat.split('|'); openCat(kc[0], kc[1]); return; }
+    if ((b = e.target.closest('[data-lwho]'))) { openLoan(b.dataset.lwho); return; }
     if (e.target.closest('[data-lmore]')) { L.more = true; window.Ledger.render(); return; }
     if ((b = e.target.closest('[data-lm]')) && !b.disabled) { L.month = C.shiftMonth(L.month, Number(b.dataset.lm)); window.Ledger.render(); return; }
     if ((b = e.target.closest('[data-ly]')) && !b.disabled) { L.year = String(Number(L.year) + Number(b.dataset.ly)); L.sel = null; window.Ledger.render(); return; }

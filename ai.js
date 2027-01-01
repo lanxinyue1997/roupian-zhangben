@@ -165,14 +165,15 @@
       if (r.deleted || !r.date || !KINDS.test(r.type) || r.date < look.from || r.date > look.to) return false;
       return !look.find || lineOf(r, st).indexOf(look.find) >= 0;
     });
-    var buy = 0, tool = 0, sold = 0, qty = 0, home = 0, homeIn = 0, n = 0, eggs = 0, by = {};
+    var buy = 0, tool = 0, sold = 0, qty = 0, home = 0, homeIn = 0, n = 0, eggs = 0, by = {}, lo = { lend: 0, collect: 0, borrow: 0, repay: 0 };
     live.forEach(function (r) {
       if (r.type === 'purchase') {
         if (r.oneTime) tool += r.amountFen; else buy += r.amountFen;
         var k = A.purchaseText(r), x = by[k] || (by[k] = { n: 0, fen: 0 }); x.n++; x.fen += r.amountFen;
       } else if (r.type === 'stock') eggs += C.inFen(r);
       else if (r.type === 'sale') { sold += r.qty * r.priceFen; qty += r.qty; }
-      else if (r.type === 'life' && !C.isLoan(r)) { if (r.dir === 'in') homeIn += r.amountFen; else home += r.amountFen; }
+      else if (r.type === 'life' && C.isLoan(r)) lo[r.cat] += r.amountFen;
+      else if (r.type === 'life') { if (r.dir === 'in') homeIn += r.amountFen; else home += r.amountFen; }
       n++;
     });
     var T = look.find ? null : C.summarizeRange(recs, st, look.from, look.to, Date.now()).totals;
@@ -185,6 +186,10 @@
     if (buy && tool) sum.push('买东西合计 ' + yuan(buy + tool));
     if (home) sum.push('家里支出 ' + yuan(home));
     if (homeIn) sum.push('家里收入 ' + yuan(homeIn));
+    if (lo.lend) sum.push('别人借走 ' + yuan(lo.lend));
+    if (lo.collect) sum.push('别人还我 ' + yuan(lo.collect));
+    if (lo.borrow) sum.push('我借来 ' + yuan(lo.borrow));
+    if (lo.repay) sum.push('我还掉 ' + yuan(lo.repay));
     var shown = live.sort(function (a, b) { return a.date < b.date ? 1 : -1; }).slice(0, 1500);
     ctx.looked = (look.from === '0000-00-00' ? '从开张' : look.from) + ' 到 ' + look.to + (look.find ? '，带「' + look.find + '」的' : '') + '：共 ' + n + ' 笔。合计：' + (sum.join('，') || '没有') + '。\n' +
       (Object.keys(by).length ? '买的按名字：' + Object.keys(by).sort(function (a, b) { return by[b].fen - by[a].fen; }).slice(0, 60).map(function (k) { return k + ' ' + by[k].n + ' 笔 ' + yuan(by[k].fen); }).join('、') + '。\n' : '') + writeDays(ctx, shown, st, recs, false);
@@ -238,9 +243,23 @@
     var ln = C.loanSummary(recs);
     if (ln.owe.length) L.push('我还欠：' + ln.owe.map(function (x) { return x.who + ' ' + yuan(x.fen); }).join('、'));
     if (ln.owed.length) L.push('别人还欠我：' + ln.owed.map(function (x) { return x.who + ' ' + yuan(x.fen); }).join('、'));
+    ctx.loans = loansText(recs, ln);
     var bk = A.daysSinceBackup();
     L.push('上次存备份：' + (bk === null ? '还没存过' : bk === 0 ? '今天' : bk + ' 天前'));
     ctx.summary = L.join('\n');
+  }
+  // 借钱还钱：每个人借了几笔几天、还了多少、还差多少都算好，再把每一笔从早到晚列出来，免得它自己数错
+  function loansText(recs, ln) {
+    return Object.keys(ln.people).slice(0, 30).map(function (w) {
+      var B = C.loanBook(recs, w), T = [];
+      [['out', w + '找我借的', w + '还', '还欠我'], ['in', '我找' + w + '借的', '我还', '我还欠']].forEach(function (k) {
+        var s = B[k[0]], l = B.list.filter(function (x) { return x.side === k[0]; });
+        if (!l.length) return;
+        T.push(k[1] + '：一共借了 ' + s.upN + ' 笔 ' + yuan(s.upFen) + '（分 ' + s.upDays + ' 天），' + (s.downN ? k[2] + '了 ' + s.downN + ' 笔 ' + yuan(s.downFen) : '还没还过') + '，' + (s.leftFen ? k[3] + ' ' + yuan(s.leftFen) : '还清了') + '。' +
+          (l.length > 40 ? '最近 40 笔：' : '每一笔：') + l.slice(-40).map(function (x) { return (x.r.date.slice(0, 4) === A.today().slice(0, 4) ? '' : x.r.date.slice(0, 4) + '年') + Number(x.r.date.slice(5, 7)) + '月' + Number(x.r.date.slice(8)) + '日' + (x.up ? ' 借 ' : ' 还 ') + yuan(x.r.amountFen) + (x.r.note ? '（' + x.r.note + '）' : ''); }).join('、'));
+      });
+      return T.join('\n');
+    }).join('\n');
   }
   // 看板（近 30 天）的数，用大白话写给小管家
   function boardText(ctx, recs, st) {
@@ -896,7 +915,7 @@
   function pointsHtml(list) {
     return '<ol class="ai-bub ai-pts">' + list.map(function (x, i) {
       var m = /^([^：:]{1,14})[：:]\s*(.{1,14})$/.exec(x), kv = m && /\d/.test(m[2]);
-      return '<li' + (kv ? ' class="pkv"' : '') + '>' + (list.length > 1 ? '<i>' + (i + 1) + '</i>' : '') + (kv ? '<span>' + esc(m[1]) + '</span><b class="v">' + esc(m[2]) + '</b>' : '<span>' + money(x) + '</span>') + '</li>';
+      return '<li' + (kv ? ' class="pkv' + (m[1].length < 9 ? ' ks' : '') + (m[2].length > 9 ? ' vl' : '') + '"' : '') + '>' + (list.length > 1 ? '<i>' + (i + 1) + '</i>' : '') + (kv ? '<span>' + esc(m[1]) + '</span><b class="v">' + esc(m[2]).replace(/、/g, '、<wbr>') + '</b>' : '<span>' + money(x) + '</span>') + '</li>';
     }).join('') + '</ol>';
   }
   function nextHtml(list, i) {

@@ -943,9 +943,18 @@ button.cal-d.blank { cursor: pointer; }
 .card-title + .loan-h { margin-top: 2px; } .loan-h b { font-size: 15px; font-weight: 600; color: var(--ink); } .loan-h span { font-variant-numeric: tabular-nums; }
 .loan-p { border-radius: 16px; padding: 11px 13px 10px; } .loan-p + .loan-p { margin-top: 8px; }
 .loan-p.owed { background: var(--red-soft); --lp: var(--red); --lt: #f6cfc8; } .loan-p.owe { background: #eaf5ee; --lp: var(--green); --lt: #c8e4d2; }
-.lp-t { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .lp-t b { font-size: 21px; font-weight: 600; color: var(--lp); font-variant-numeric: tabular-nums; white-space: nowrap; } .loan-p.owe .lp-t b { color: #1f7a43; } .lp-t .man { background: #fff; }
+.lp-t { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .lp-t b { font-size: 21px; font-weight: 600; color: var(--lp); font-variant-numeric: tabular-nums; white-space: nowrap; } .loan-p.owe .lp-t b { color: #1f7a43; } .lp-t .man { background: #fff; min-width: 0; }
 .lp-bar { height: 9px; border-radius: 5px; background: var(--lt); margin: 10px 0 6px; overflow: hidden; } .lp-bar i { display: block; height: 100%; background: var(--lp); border-radius: 5px; }
 .lp-s { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.loan-p button.lp-t { width: 100%; border: none; background: none; padding: 0; font: inherit; text-align: left; color: inherit; min-height: 34px; } .lp-t b { margin-left: auto; } .lp-t .chev { display: flex; flex: none; margin: 0 -4px 0 -4px; color: var(--lp); opacity: .7; } .lp-t .chev .ic { transform: rotate(-90deg); }
+.lp-l { background: #fff; border-radius: 12px; margin-top: 10px; padding: 2px 11px; }
+.lr { display: flex; align-items: center; gap: 9px; padding: 9px 0; font-size: 15px; cursor: pointer; } .lr + .lr { border-top: 1px solid var(--line); } .lr:active { opacity: .6; }
+.lr > i { flex: none; width: 24px; height: 24px; border-radius: 50%; font-style: normal; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; background: var(--gold-soft); color: var(--gold-deep); } .lr > i.back { background: #e6e9f2; color: #3f4f7c; }
+.lr-m { flex: 1; min-width: 0; } .lr-t { display: flex; align-items: baseline; gap: 7px; min-width: 0; } .lr-t b { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; } .lr-t u { text-decoration: none; font-size: 13px; color: var(--muted); white-space: nowrap; } .lr-t em { font-style: normal; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr small { display: block; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; } .lr-v { flex: none; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; } .lr > i.back ~ .lr-v { color: #3f4f7c; }
+.lp-more { display: block; width: 100%; min-height: 42px; border: none; border-top: 1px solid var(--line); background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--red-deep); }
+.lr-box { max-height: 62vh; overflow-y: auto; margin-bottom: 14px; } .lr-box .loan-p { position: sticky; top: 0; z-index: 1; } .lr-all { padding: 4px 4px 10px; } .lr-act { display: flex; gap: 10px; } .lr-act .btn { flex: 1; margin: 0; }
+.ld-w { border: none; background: none; padding: 4px 0; font: inherit; } .em-go { margin-top: 12px; }
 .loan-done { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; } .loan-done em { font-style: normal; font-size: 13px; font-weight: 600; color: var(--gold-deep); background: var(--gold-soft); border-radius: 8px; padding: 3px 8px; }
 /* 人名标签：椭圆底 + 圆头像，同一个人一个颜色 */
 .man { --pc: #8a7d73; --pb: #f1ece6; display: inline-flex; align-items: center; gap: 6px; height: 30px; max-width: 11em; padding: 0 11px 0 3px; border-radius: 15px; background: var(--pb); color: var(--ink); font-size: 15px; font-weight: 600; vertical-align: middle; }
@@ -1355,6 +1364,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px soli
 .ai-pts li > i { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--red-soft); color: var(--red-deep); font-style: normal; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .ai-pts li > span { flex: 1; min-width: 0; }
 .ai-pts li.pkv { align-items: center; }
+.ai-pts li.pkv.ks > span { flex: none; white-space: nowrap; } .ai-pts li.pkv.ks .v { flex: 1; min-width: 0; max-width: none; } .ai-pts li.pkv.vl .v { font-size: 16px; }
 .ai-pts .v { flex: none; max-width: 60%; font-size: 18px; text-align: right; font-family: var(--num, inherit); }
 .ai-next { display: flex; flex-wrap: wrap; gap: 8px; }
 .ai-next button { min-height: 44px; padding: 8px 16px; border-radius: 22px; border: 1.5px solid var(--red); background: #fff; color: var(--red-deep); font-size: 16px; display: inline-flex; align-items: center; gap: 4px; text-align: left; }

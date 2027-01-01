@@ -806,6 +806,21 @@
              oweFen: owe.reduce(function (t, x) { return t + x.fen; }, 0),
              owedFen: owed.reduce(function (t, x) { return t + x.fen; }, 0) };
   }
+  /** 跟某个人的每一笔借还，从早到晚。left：记完这一笔还差多少。
+   *  out 我借给 TA 的、TA 还的；in 我借 TA 的、我还的。up 借的几笔几天多少钱，down 还的 */
+  function loanBook(records, who) {
+    function side() { return { upN: 0, upFen: 0, upDays: 0, downN: 0, downFen: 0, leftFen: 0 }; }
+    var o = { list: [], out: side(), in: side() }, seen = {};
+    records.filter(function (r) { return !r.deleted && r.type === 'life' && isLoan(r) && (String(r.who || '').trim() || '没写名字') === who; })
+      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.ts || 0) - (b.ts || 0); })
+      .forEach(function (r) {
+        var k = r.cat === 'lend' || r.cat === 'collect' ? 'out' : 'in', s = o[k], up = r.cat === 'lend' || r.cat === 'borrow', f = r.amountFen || 0;
+        if (up) { s.upN++; s.upFen += f; if (!seen[k + r.date]) { seen[k + r.date] = 1; s.upDays++; } } else { s.downN++; s.downFen += f; }
+        s.leftFen = Math.max(0, s.upFen - s.downFen);
+        o.list.push({ r: r, side: k, up: up, leftFen: s.leftFen });
+      });
+    return o;
+  }
 
 
   // =====================================================
@@ -1108,7 +1123,7 @@
     findSku: findSku, skuLabel: skuLabel, dateMinus: dateMinus,
     rangeOf: rangeOf, summarizeRange: summarizeRange, payback: payback,
     shiftMonth: shiftMonth, monthCells: monthCells,
-    evalAmount: evalAmount, isLoan: isLoan, summarizeLife: summarizeLife, summarizeLifeYear: summarizeLifeYear, loanSummary: loanSummary,
+    evalAmount: evalAmount, isLoan: isLoan, summarizeLife: summarizeLife, summarizeLifeYear: summarizeLifeYear, loanSummary: loanSummary, loanBook: loanBook,
     PERIOD_KEYS: PERIOD_KEYS, DEFAULT_PERIODS: DEFAULT_PERIODS, REST_REASONS: REST_REASONS,
     hm: hm, validPeriods: validPeriods, periodOf: periodOf, periodMinutes: periodMinutes, tripMinutes: tripMinutes, durText: durText,
     localDate: localDate, hhmm: hhmm, tsAt: tsAt, openTrip: openTrip, tripsOn: tripsOn, isStaleTrip: isStaleTrip,

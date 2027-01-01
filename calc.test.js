@@ -685,3 +685,17 @@ test('看板：地点删了又用同一个名字加回来，老的趟并到一�
   const B3 = C.boardData(recs.filter(r => r.id !== 'n1'), st3, '2026-12-01', '2026-12-03', Date.parse('2026-12-05T08:00:00'));
   assert.equal(B3.places.find(p => p.name === '菜市场').n, 3);
 });
+
+test('一个人的每一笔借还：从早到晚，每笔记完还差多少；几笔、几天、一共多少分得清', () => {
+  let n = 0;
+  const L = (date, cat, yuan, who, o) => Object.assign({ id: 'L' + (++n), ts: n, type: 'life', date, dir: cat === 'lend' || cat === 'repay' ? 'out' : 'in', cat, amountFen: yuan * 100, who }, o);
+  const recs = [L('2026-12-09', 'lend', 60, '阿玲'), L('2026-12-02', 'lend', 100, '阿玲'), L('2026-12-04', 'lend', 200, '阿玲'), L('2026-12-04', 'lend', 30, '阿玲'), L('2026-12-06', 'collect', 50, '阿玲'),
+    L('2026-12-08', 'lend', 999, '阿玲', { deleted: true }), L('2026-12-05', 'lend', 80, '小李'), L('2026-12-07', 'borrow', 20, '阿玲'), L('2026-12-10', 'repay', 30, '阿玲'), L('2026-12-01', 'lend', 10, '')];
+  const B = C.loanBook(recs, '阿玲');
+  assert.deepEqual([B.out.upN, B.out.upDays, B.out.upFen, B.out.downN, B.out.downFen, B.out.leftFen], [4, 3, 39000, 1, 5000, 34000]);
+  assert.deepEqual([B.in.upFen, B.in.downFen, B.in.leftFen], [2000, 3000, 0]);                 // 多还了的不写成负数
+  assert.deepEqual(B.list.filter(x => x.side === 'out').map(x => x.leftFen / 100), [100, 300, 330, 280, 340]);
+  assert.equal(C.loanSummary(recs).people['阿玲'].owedFen, B.out.leftFen);                      // 和卡片上的总数对得上
+  assert.equal(C.loanBook(recs, '没写名字').list.length, 1);
+  assert.equal(C.loanBook(recs, '谁也不是').list.length, 0);
+});
