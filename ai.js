@@ -988,7 +988,7 @@
 
   // ---------- 第一次用：填 DeepSeek 的钥匙 ----------
   function setupHtml() {
-    return '<div class="card ai-setup"><div class="card-title">' + ic('spark', 20) + '先连上 DeepSeek</div>' +
+    return '<div class="card ai-setup">' + A.cardTitle('spark', 'v', '先连上 DeepSeek') +
       '<ol class="ai-steps">' +
         '<li>用浏览器打开 <b>platform.deepseek.com</b>，用手机号注册、登录</li>' +
         '<li>在「充值」里先充一点钱（按用多少扣多少）</li>' +
@@ -1200,8 +1200,7 @@
   function renderShopCard() {
     var el = $('aiCard'); if (!el) return;
     var c = cfg();
-    el.innerHTML = '<div class="card-title">' + ic('spark', 20) + '小管家' +
-      A.tip('小管家用 DeepSeek 听懂你说的话：整本账它都看得到、也都能改：记账、改账、删账、查错、算账、改出摊时间、改价格上新、改目标、估成本；做错了点卡片上的「撤销」。清空账本、导入备份不给它做。它的性格（贴心的孩子）写在账本里，每部手机都一样；下面的称呼、交代的话、它记住的事只在这部手机，会跟着问题一起发给 DeepSeek。钥匙只存在这部手机里，导出备份不会带上；换手机要重新填。DeepSeek 按用量收费。') + '</div>' +
+    el.innerHTML = A.cardTitle('spark', 'p', '小管家', '小管家用 DeepSeek 听懂你说的话：整本账它都看得到、也都能改：记账、改账、删账、查错、算账、改出摊时间、改价格上新、改目标、估成本；做错了点卡片上的「撤销」。清空账本、导入备份不给它做。它的性格（贴心的孩子）写在账本里，每部手机都一样；下面的称呼、交代的话、它记住的事只在这部手机，会跟着问题一起发给 DeepSeek。钥匙只存在这部手机里，导出备份不会带上；换手机要重新填。DeepSeek 按用量收费。') +
       (c.key ? '<div class="bk-row"><span>已经连上</span><b>' + esc(maskKey(c.key)) + '</b></div>' : '') +
       (c.key ? '' : '<button class="btn btn-red big wide" data-ai="key">连上小管家</button>') +
       '<div class="field" style="margin-top:12px"><label for="aiCall">小管家怎么称呼您</label><input id="aiCall" maxlength="8" autocomplete="off" placeholder="比如：妈、爸、奶奶（可不填）" value="' + esc(c.callName || '') + '"></div>' +

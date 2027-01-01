@@ -293,7 +293,7 @@
     var a = A();
     a.openSheet('<h3>这一笔算哪个时段？</h3>' +
       '<div class="per-pick">' + C.PERIOD_KEYS.map(function (k) {
-        return '<button type="button" data-pp="' + k + '"' + (r.session === k ? ' class="on"' : '') + '>' + ic(PERIOD_ICON[k], 28) + '<span>' + PERIOD_NAME[k] + '</span></button>';
+        return '<button type="button" data-pp="' + k + '" class="c-' + a.PER_TONE[k] + (r.session === k ? ' on' : '') + '">' + ic(PERIOD_ICON[k], 28) + '<span>' + PERIOD_NAME[k] + '</span></button>';
       }).join('') + '</div>' +
       '<button class="btn btn-ghost big wide" id="ppCancel">取消</button>');
     $('ppCancel').onclick = a.closeSheet;
@@ -348,7 +348,7 @@
       '<div class="money-in big-in"><span>¥</span><input id="clTotal" inputmode="decimal" autocomplete="off" placeholder="' + (tap.fen ? C.fmt(tap.fen) : '0') + '" value="' + (T ? C.fmt(T.amountFen) : '') + '"></div>' +
       '<div class="tot-note" id="clNote"></div></div>' +
       (items.length ? '<div class="ts-items">这趟点了 ' + items.join('、') + '</div>' : '<div class="ts-items muted">这一趟还没点过卖货</div>') +
-      '<div class="kv"><div><span>今天营收</span><b id="clRev"></b></div><div><span>预估利润' + a.tip(a.costRule()) + '</span><b class="muted" id="clEst"></b></div></div>' +
+      '<div class="kv"><div class="c-r"><span>今天营收</span><b id="clRev"></b></div><div class="c-p"><span>预估利润' + a.tip(a.costRule()) + '</span><b class="muted" id="clEst"></b></div></div>' +
       eggs.map(function (x) {
         var r = S.getTripStock(t.id, x.sku.id);
         var b = r && r.brought ? r.brought : '', l = r && r.left !== null && r.left !== undefined ? r.left : '';
@@ -492,7 +492,7 @@
     return list.map(function (t, i) {
       var pn = placeName(t);
       return '<button type="button" class="trip-row" data-trip="' + t.id + '">' +
-        '<span class="tr-n">第' + (i + 1) + '趟</span>' +
+        '<span class="tr-n c-' + A().placeTone(pn) + '">第' + (i + 1) + '趟</span>' +
         '<span class="tr-t">' + C.hhmm(t.startTs) + '–' + (t.endTs ? C.hhmm(t.endTs) : '现在') + '</span>' +
         '<span class="tr-p">' + esc(pn || '没填地点') + '</span>' +
         '<span class="tr-d">' + C.durText(C.tripMinutes(t, now())) + '</span>' + ic('edit', 16) + '</button>';
@@ -531,9 +531,9 @@
     bins.forEach(function (q, k) { if (q > max) { max = q; maxI = k; } });
     var bars = bins.map(function (q, k) {
       if (!q) return '';
-      return '<i' + (k === maxI ? ' class="top"' : '') + ' style="left:' + pc(k / n * 100) + ';width:' + pc(100 / n) + ';height:' + Math.max(8, Math.round(q / max * 100)) + '%"></i>';
+      return '<i class="c-' + A().PER_TONE[C.periodOf(t0 + (k + 0.5) * BIN, st().periods)] + (k === maxI ? ' top' : '') + '" style="left:' + pc(k / n * 100) + ';width:' + pc(100 / n) + ';height:' + Math.max(8, Math.round(q / max * 100)) + '%"></i>';
     }).join('');
-    var peak = max >= 2 ? '<b class="tl-max" style="left:' + pc((maxI + 0.5) / n * 100) + '">' + max + '</b>' : '';
+    var peak = max >= 2 ? '<b class="tl-max c-' + A().PER_TONE[C.periodOf(t0 + (maxI + 0.5) * BIN, st().periods)] + '" style="left:' + pc((maxI + 0.5) / n * 100) + '">' + max + '</b>' : '';
     // 早市 / 午市 / 晚市：第一段写在最左边，之后每个分界画一条竖虚线
     var B = bounds(), marks = [], d0 = new Date(t0);
     for (var dd = -1; dd <= 1; dd++) {
@@ -541,13 +541,13 @@
       B.forEach(function (x) { var ms = ds + x[1] * 60000; if (ms > t0 + HALF / 2 && ms < t1 - HALF / 2) marks.push([ms, x[0]]); });
     }
     marks.sort(function (a, b) { return a[0] - b[0]; });
-    var pers = '<span class="tl-per" style="left:0">' + PERIOD_NAME[C.periodOf(t0, st().periods)] + '</span>' + marks.map(function (m) {
-      return '<i class="tl-line" style="left:' + pc(at(m[0])) + '"></i><span class="tl-per" style="left:' + pc(at(m[0])) + '">' + PERIOD_NAME[m[1]] + '</span>';
+    var pers = '<span class="tl-per c-' + A().PER_TONE[C.periodOf(t0, st().periods)] + '" style="left:0">' + PERIOD_NAME[C.periodOf(t0, st().periods)] + '</span>' + marks.map(function (m) {
+      return '<i class="tl-line" style="left:' + pc(at(m[0])) + '"></i><span class="tl-per c-' + A().PER_TONE[m[1]] + '" style="left:' + pc(at(m[0])) + '">' + PERIOD_NAME[m[1]] + '</span>';
     }).join('');
     // 每一趟一条胶囊，正在出的那趟右端有个会闪的小点
     var caps = trips.map(function (t) {
       var a = at(t.startTs), e = at(t.endTs || nowTs), pn = placeName(t);
-      return '<span class="tl-trip' + (t.endTs ? '' : ' on') + '" style="left:' + pc(a) + ';width:' + pc(Math.max(1.5, e - a)) + '"><em>' + esc(pn) + '</em></span>';
+      return '<span class="tl-trip c-' + A().placeTone(pn) + (t.endTs ? '' : ' on') + '" style="left:' + pc(a) + ';width:' + pc(Math.max(1.5, e - a)) + '"><em>' + esc(pn) + '</em></span>';
     }).join('');
     // 钟点：6 小时以内每小时一个，12 小时以内隔一个，再长隔两个
     var step = span <= 6 * HOUR ? HOUR : span <= 12 * HOUR ? 2 * HOUR : 3 * HOUR, ticks = '';
@@ -671,15 +671,13 @@
   function shopHtml() {
     var a = A(), P = st().periods || C.DEFAULT_PERIODS;
     var rows = [['am', '早市从'], ['noon', '午市从'], ['pm', '晚市从']];
-    var html = '<div class="card"><div class="card-title">' + ic('clock') + '早市、午市、晚市' +
-      a.tip('每一笔卖货按记账时间自动分到早市、午市、晚市，不用自己切换。晚市一直算到第二天早市开始。分错了，点「今天卖的」里那一笔的小标签就能改。') + '</div>' +
+    var html = '<div class="card">' + a.cardTitle('clock', 'o', '早市、午市、晚市', '每一笔卖货按记账时间自动分到早市、午市、晚市，不用自己切换。晚市一直算到第二天早市开始。分错了，点「今天卖的」里那一笔的小标签就能改。') +
       rows.map(function (r) {
-        return '<div class="per-set"><span>' + ic(PERIOD_ICON[r[0]], 18) + r[1] + '</span>' +
+        return '<div class="per-set c-' + a.PER_TONE[r[0]] + '"><span>' + ic(PERIOD_ICON[r[0]], 20) + r[1] + '</span>' +
           '<input type="time" data-pa="per" data-k="' + r[0] + '" value="' + esc(P[r[0]]) + '" aria-label="' + r[1] + '几点"></div>';
       }).join('') + '</div>';
 
-    html += '<div class="card"><div class="card-title">' + ic('pin') + '出摊地点' +
-      a.tip('开始出摊时选。改了名字，以前的记录也跟着用新名字；删掉的地点不再出现在选项里，以前的记录保留原来的名字；两个名字其实是同一个地方，点「合并」，以前的记录一起归过去。') + '</div>';
+    html += '<div class="card">' + a.cardTitle('pin', 'p', '出摊地点', '开始出摊时选。改了名字，以前的记录也跟着用新名字；删掉的地点不再出现在选项里，以前的记录保留原来的名字；两个名字其实是同一个地方，点「合并」，以前的记录一起归过去。');
     var list = placesSorted();
     html += list.length ? list.map(function (p) {
       return '<div class="pl-row"><input data-pa="plname" data-id="' + p.id + '" value="' + esc(p.name) + '" maxlength="16" aria-label="地点名字">' +
