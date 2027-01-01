@@ -304,3 +304,46 @@ test('摊上的品类：能加能藏，记得是材料还是工具大件', () =>
   const r = Ai.normalize({ items: [{ kind: 'cat', op: 'add', dir: 'buy', name: '豆腐' }, { kind: 'cat', op: 'add', dir: 'buy', name: '冰柜', tool: true }, { kind: 'cat', op: 'add', dir: '乱写', name: '加油' }] }, ctx);
   assert.deepEqual(r.items.map(x => [x.dir, x.name, x.tool]), [['buy', '豆腐', undefined], ['buy', '冰柜', true], ['out', '加油', undefined]]);
 });
+
+// ---------- v26：挪地方、小标签 ----------
+const mctx = Object.assign({}, ctx, { recIds: {
+  k1: { id: 'a', type: 'life', date: '2026-12-08', dir: 'out', cat: 'other', note: '借给小李', who: '', sub: '' },
+  k2: { id: 'b', type: 'purchase', date: '2026-12-08', note: '孩子补习', who: '' },
+  k3: { id: 'c', type: 'life', date: '2026-12-08', dir: 'out', cat: 'veg', note: '', who: '', sub: '鸡蛋' },
+  k4: { id: 'd', type: 'sale', date: '2026-12-08' },
+  k5: { id: 'e', type: 'life', date: '2026-12-08', dir: 'out', cat: 'lend', note: '', who: '阿玲' }
+} });
+const one = it => { const r = Ai.normalize({ items: [Object.assign({ kind: 'edit' }, it)] }, mctx); return r.items.length ? r.items[0].list[0].patch : r.skipped.join(); };
+
+test('小管家挪账：挪到借还要有方向和人，备注里有名字就认出来', () => {
+  const p = one({ id: 'k1', to: 'loan', cat: 'lend' });
+  assert.deepEqual([p.type, p.cat, p.dir, p.who, p.note], ['life', 'lend', 'out', '小李', '']);
+  assert.match(one({ id: 'k1', to: 'loan' }), /谁借谁/);
+  assert.match(one({ id: 'k3', to: 'loan', cat: 'lend' }), /要写是谁/);
+});
+test('小管家挪账：家里 ↔ 摊上，不该留的字段去掉', () => {
+  const a = one({ id: 'k2', to: 'home', cat: 'food', sub: '早饭' });
+  assert.deepEqual([a.type, a.dir, a.cat, a.sub, 'oneTime' in a && a.oneTime === undefined, 'category' in a && a.category === undefined], ['life', 'out', 'food', '早饭', true, true]);
+  const b = one({ id: 'k3', to: 'stall' });           // 没写备注，就拿小标签当买了什么
+  assert.deepEqual([b.type, b.note, b.cat, b.sub], ['purchase', '鸡蛋', undefined, undefined]);
+  const c = one({ id: 'k5', to: 'home', cat: 'veg' });   // 从借还挪出来，人名写进备注
+  assert.deepEqual([c.type, c.cat, c.who, c.note], ['life', 'veg', undefined, '阿玲']);
+  assert.match(one({ id: 'k4', to: 'home' }), /不能挪/);
+  assert.match(one({ id: 'k1', to: 'moon' }), /挪到哪/);
+});
+test('小管家挪账：一边挪一边改金额、日期也行', () => {
+  const p = one({ id: 'k1', to: 'loan', cat: 'lend', who: '小李', amount: 300, date: '2026-12-07' });
+  assert.deepEqual([p.cat, p.amountFen, p.date], ['lend', 30000, '2026-12-07']);
+});
+test('小标签：记的时候带上；换了分类，旧标签去掉；借还没有小标签', () => {
+  const r = Ai.normalize({ items: [{ kind: 'life', dir: 'out', cat: 'food', sub: '早饭', amount: 8 }] }, mctx).items[0];
+  assert.equal(r.sub, '早饭');
+  assert.deepEqual(one({ id: 'k3', sub: '青菜' }), { sub: '青菜' });
+  const p = one({ id: 'k3', cat: 'food' });
+  assert.ok(p.cat === 'food' && 'sub' in p && p.sub === undefined);
+  assert.match(one({ id: 'k5', sub: '早饭' }), /小标签/);
+});
+test('说明书里写了小标签和怎么挪', () => {
+  const t = Ai.systemPrompt(Object.assign({}, mctx, { lifeOut: [['food', '餐饮', ['早饭', '午饭']], ['other', '其他', []]] }));
+  assert.match(t, /餐饮=food（早饭、午饭）/); assert.match(t, /"to":"loan\|stall\|home"/);
+});

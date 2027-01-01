@@ -286,6 +286,10 @@
     ((obj.settings && obj.settings.customCats) || []).forEach(function (c) {
       if (c && c.id && !cc.some(function (x) { return x.id === c.id; })) cc.push(Object.assign({ id: c.id, book: c.book, name: c.name, icon: c.icon, hidden: !!c.hidden }, c.kind ? { kind: c.kind } : {}));
     });
+    // 小标签、「这笔没记错」：两边的合在一起
+    var subs = data.settings.subs || (data.settings.subs = {}), os = (obj.settings && obj.settings.subs) || {};
+    Object.keys(os).forEach(function (k) { if (Array.isArray(os[k])) subs[k] = (subs[k] || []).concat(os[k].filter(function (x) { return typeof x === 'string' && (subs[k] || []).indexOf(x) < 0; })); });
+    data.settings.seen = Object.assign({}, (obj.settings && obj.settings.seen) || {}, data.settings.seen || {});
     save();
     return m;
   }

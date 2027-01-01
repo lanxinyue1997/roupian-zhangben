@@ -1,5 +1,6 @@
 /*
  * ledger.js —— 账本页：总账（营收为主）、日历（每天收了多少）/柱状图、每天明细、回本进度
+ * 上面选按周 / 按月 / 按年 / 全部，旁边的箭头往前往后翻；总数、日历、明细都跟着同一段时间走。
  * 点日历上的某一天 → 弹出当天的经营明细。
  * 算数交给 calc.js（summarizeRange / payback / monthCells），这里只管显示。
  */
@@ -8,10 +9,10 @@
   var C = window.Calc, S = window.Store, A = window.App;
   var $ = A.$, esc = A.esc, yuan = A.yuan, ic = A.ic, tip = A.tip;
 
-  var RANGES = [['week', '本周'], ['month', '本月'], ['lastMonth', '上月'], ['year', '全年'], ['all', '全部']];
+  var RANGES = [['week', '按周'], ['month', '按月'], ['year', '按年'], ['all', '全部']];
   var WEEK = '日一二三四五六';
   var COLOR_BAR = '#c8302a';
-  var state = { range: 'week', view: 'cal', month: null, book: 'biz', year: null, ysel: null, dn: 7 };
+  var state = { range: 'month', view: 'cal', month: null, week: null, book: 'biz', year: null, ysel: null, dn: 7 };   // week：那一周的星期一
 
   function dateLabel(date) {
     var p = date.split('-');
@@ -33,7 +34,8 @@
     var recs = S.get().records;
     if (!state.month) state.month = td.slice(0, 7);
     if (!state.year) state.year = td.slice(0, 4);
-    var rg = C.rangeOf(state.range === 'year' ? state.year : state.range, td);
+    if (!state.week) state.week = C.rangeOf('week', td).from;
+    var rg = rangeNow(td);
     var R = C.summarizeRange(recs, st, rg.from, rg.to, Date.now());
     var any = recs.some(function (r) { return !r.deleted && (r.type === 'sale' || r.type === 'extra' || r.type === 'stock' || r.type === 'purchase' || r.type === 'trip' || r.type === 'rest'); });
     // 顶栏标题右边：经营账本 / 生活账本
@@ -46,6 +48,7 @@
       nag = '<button class="backup-nag" id="goBackup">' + ic('save', 20) +
         '<span>' + (A.daysSinceBackup() === null ? '账本还没备份过' : '已经 ' + A.daysSinceBackup() + ' 天没备份了') + '，点这里存一份</span></button>';
     }
+    nag += window.Tidy.nag();   // 有像是记错地方的，说一声
     if (state.book === 'life') { window.Life.renderLedger($('page-ledger'), bookSeg, nag); return; }
 
     if (!any) {
@@ -58,28 +61,53 @@
     var head = '<div class="seg4" id="rangeSeg">' + RANGES.map(function (r) {
       return '<button data-r="' + r[0] + '"' + (state.range === r[0] ? ' class="on"' : '') + '>' + r[1] + '</button>';
     }).join('') + '</div>';
-    if (state.range === 'year') {
-      var fy = firstMonth().slice(0, 4);
-      head += '<div class="cal-nav life-nav"><button data-by="-1"' + (state.year > fy ? '' : ' disabled') + ' aria-label="上一年">' + ic('down', 20) + '</button>' +
-        '<b>' + state.year + '年</b><button data-by="1"' + (state.year < td.slice(0, 4) ? '' : ' disabled') + ' aria-label="下一年">' + ic('down', 20) + '</button></div>';
-    }
+    head += pager(td);
     head += summaryHead(R, rg);
     var html = nag;
-    html += state.range === 'year' ? yearCard(td) : '<div class="card" id="calCard"></div>';
+    var byDay = state.range === 'week' || state.range === 'month';
+    html += state.range === 'year' ? yearCard(td) : state.range === 'all' ? monthsCard(td) : '<div class="card" id="calCard"></div>';
     // 早午晚市对比搬到了「看板」页
     html += paybackCard(st, td);
-    if (state.range !== 'year') html += detailList(st);
+    if (byDay) html += detailList(st, rg);
 
     $('page-ledger').innerHTML = A.pageHead('账本', bookSeg, head) + '<div class="pbody">' + html + '</div>';
-    if (state.range !== 'year') renderCalCard(st, td);
+    if (byDay) renderCalCard(st, td);
   }
+
+  /** 现在看的是哪一段：到今天为止 */
+  function rangeNow(td) {
+    if (state.range === 'all') return C.rangeOf('all', td);
+    if (state.range === 'year') return C.rangeOf(state.year, td);
+    var c = state.range === 'week' ? { from: state.week, to: C.dateMinus(state.week, -6) } : C.monthCells(state.month);
+    return { from: c.from, to: c.to < td ? c.to : td };
+  }
+  function md(d) { return Number(d.slice(5, 7)) + '月' + Number(d.slice(8)) + '日'; }
+  /** ‹ 2026年12月 ›：往前往后翻；月份能点开，直接挑 */
+  function pager(td) {
+    if (state.range === 'all') return '';
+    var fm = firstMonth(), fd = firstDay(), k = state.range, prev, next, label;
+    if (k === 'week') { prev = state.week > fd; next = C.dateMinus(state.week, -7) <= td; var e = C.dateMinus(state.week, -6); label = md(state.week) + '—' + (e.slice(0, 7) === state.week.slice(0, 7) ? Number(e.slice(8)) + '日' : md(e)); }
+    else if (k === 'month') { prev = state.month > fm; next = state.month < td.slice(0, 7); label = state.month.slice(0, 4) + '年' + Number(state.month.slice(5)) + '月'; }
+    else { prev = state.year > fm.slice(0, 4); next = state.year < td.slice(0, 4); label = state.year + '年'; }
+    return '<div class="cal-nav life-nav"><button data-pg="-1"' + (prev ? '' : ' disabled') + ' aria-label="往前">' + ic('down', 20) + '</button>' +
+      (k === 'month' ? '<button type="button" class="nav-m" id="pickM" aria-label="选月份，现在是' + label + '">' + ic('cal', 16) + '<b>' + label + '</b></button>' : '<b>' + label + '</b>') +
+      '<button data-pg="1"' + (next ? '' : ' disabled') + ' aria-label="往后">' + ic('down', 20) + '</button></div>';
+  }
+  function turn(n) {
+    if (state.range === 'week') state.week = C.dateMinus(state.week, -7 * n);
+    else if (state.range === 'month') state.month = C.shiftMonth(state.month, n);
+    else { state.year = String(Number(state.year) + n); state.ysel = null; }
+    state.dn = 7; render();
+  }
+  function revOf(ym) { var c = C.monthCells(ym); return C.summarizeRange(S.get().records, A.settings(), c.from, c.to, Date.now()).totals.revenueFen; }
 
   // ---------- 总账：红顶里是营收（大字）+ 买材料 / 工具大件 / 预估利润（说过成本占几成才有）。每天收、每小时收在「看板」 ----------
   function summaryHead(R, rg) {
     var t = R.totals;
-    var rname = state.range === 'year' ? state.year + '年' : RANGES.filter(function (r) { return r[0] === state.range; })[0][1];
-    var span = state.range === 'all' ? '从开张到今天' : dateLabel(rg.from).replace(/ 周./, '') + ' — ' + dateLabel(rg.to).replace(/ 周./, '');
-    return A.heroBlock({ label: rname + '营收', fen: t.revenueFen, sub: span }) +
+    var td = A.today(), k = state.range, wk = C.rangeOf('week', td).from;
+    var rname = k === 'all' ? '一共收了' : (k === 'year' ? state.year + '年' : k === 'month' ? (state.month === td.slice(0, 7) ? '本月' : Number(state.month.slice(5)) + '月') : state.week === wk ? '本周' : state.week === C.dateMinus(wk, 7) ? '上周' : '这一周') + '营收';
+    var days = R.days.filter(function (d) { return d.operated; }).length;
+    return A.heroBlock({ label: rname, fen: t.revenueFen, sub: days ? '出摊 ' + days + ' 天，平均一天 ' + yuan(Math.round(t.revenueFen / days / 100) * 100) : k === 'all' ? '从开张到今天' : '这段时间没出摊' }) +
       A.statsBlock([
         ['买材料', A.moneyB(t.purchaseFen + t.fixedFen)],
         ['工具大件' + tip('锅、桌椅、车这些买一次能用很久的。单独列着，算进下面的「回本进度」。'), A.moneyB(t.oneTimeFen)]
@@ -104,35 +132,44 @@
       '<button class="link-btn" data-bgo="' + y + '-' + (sel < 9 ? '0' : '') + (sel + 1) + '">看这个月的日历 ›</button></div></div>';
   }
 
-  // ---------- 日历 / 柱状图（按月看） ----------
-  function firstMonth() {
+  // ---------- 全部：一个月一条，点哪个月看哪个月 ----------
+  function monthsCard(td) {
+    var list = [], ym = td.slice(0, 7), fm = firstMonth(), max = 1;
+    for (var n = 0; ym >= fm && n < 36; n++, ym = C.shiftMonth(ym, -1)) { var f = revOf(ym); list.push([ym, f]); if (f > max) max = f; }
+    return '<div class="card"><div class="card-title">每个月收了多少</div>' + list.map(function (x) {
+      return '<div class="rank-row tap" data-bgo="' + x[0] + '" role="button" tabindex="0"><span class="rk-n">' + (x[0].slice(0, 4) === td.slice(0, 4) ? '' : x[0].slice(2, 4) + '年') + Number(x[0].slice(5)) + '月</span>' +
+        '<span class="rk-bar"><i class="t-r" style="width:' + (x[1] > 0 ? Math.max(3, Math.round(x[1] * 100 / max)) : 0) + '%"></i></span><span class="rk-v">' + yuan(x[1]) + '</span><span class="chev">' + ic('down', 18) + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  // ---------- 日历 / 柱状图（看一个月，或者一周七天） ----------
+  function firstDay() {
     var first = null;
     S.get().records.forEach(function (r) { if (!r.deleted && r.date && r.type !== 'life' && (!first || r.date < first)) first = r.date; });
-    return first ? first.slice(0, 7) : A.today().slice(0, 7);
+    return first || A.today();
+  }
+  function firstMonth() {
+    return firstDay().slice(0, 7);
   }
 
   function renderCalCard(st, td) {
-    var ym = state.month, cells = C.monthCells(ym);
+    var wk = state.range === 'week', cells = wk ? { from: state.week, to: C.dateMinus(state.week, -6), blanks: 0, dates: [0, 1, 2, 3, 4, 5, 6].map(function (i) { return C.dateMinus(state.week, -i); }) } : C.monthCells(state.month);
     var R = C.summarizeRange(S.get().records, st, cells.from, cells.to, Date.now());
     var rest = C.restDays(S.get().records, cells.from, cells.to).byDate;
     var byDate = {};
     R.days.forEach(function (d) { byDate[d.date] = d; });
-    var total = 0, buy = 0, max = 0;
-    R.days.forEach(function (d) { total += d.revenueFen; buy += d.purchaseFen + d.fixedFen; if (d.revenueFen > max) max = d.revenueFen; });
-    // 深浅分 4 档：和这个月收得最多的那天比
+    var max = 0;
+    R.days.forEach(function (d) { if (d.revenueFen > max) max = d.revenueFen; });
+    // 深浅分 4 档：和这段时间收得最多的那天比
     function level(v) { return v > 0 ? 'up l' + Math.max(1, Math.min(4, Math.ceil(v / max * 4))) : 'flat'; }
-    var canPrev = ym > firstMonth(), canNext = ym < td.slice(0, 7);
-    var mnum = Number(ym.slice(5));
 
     var html = '<div class="cal-top">' +
       '<div class="mini-seg"><button data-view="cal"' + (state.view === 'cal' ? ' class="on"' : '') + '>日历</button>' +
       '<button data-view="bar"' + (state.view === 'bar' ? ' class="on"' : '') + '>柱状图</button></div>' +
-      '<div class="cal-nav"><button data-mon="-1"' + (canPrev ? '' : ' disabled') + ' aria-label="上个月">' + ic('down', 20) + '</button>' +
-      '<b>' + ym.slice(0, 4) + '年' + mnum + '月</b>' +
-      '<button data-mon="1"' + (canNext ? '' : ' disabled') + ' aria-label="下个月">' + ic('down', 20) + '</button></div></div>';
+      '<span class="cal-tip">点一天看详情' + tip('格子里是那天的营收，颜色越深收得越多（和这段时间收得最多的那天比）。点某一天看明细，也能补登那天一共收了多少。写“休”的是没出摊；空白的日子点一下，可以补登总收款，或者标没出摊。') + '</span></div>';
 
     if (state.view === 'cal') {
-      html += '<div class="cal-grid">' + WEEK.split('').map(function (w) { return '<div class="cal-wd">' + w + '</div>'; }).join('');
+      html += '<div class="cal-grid">' + (wk ? WEEK.slice(1) + WEEK.charAt(0) : WEEK).split('').map(function (w) { return '<div class="cal-wd">' + w + '</div>'; }).join('');
       for (var i = 0; i < cells.blanks; i++) html += '<div></div>';
       cells.dates.forEach(function (date) {
         var d = byDate[date], n = Number(date.slice(8));
@@ -160,15 +197,11 @@
       html += '<div class="chart" id="chart"></div>';
     }
 
-    html += '<div class="cal-sum"><span>' + mnum + '月一共收了' +
-      tip('格子里是那天的营收，颜色越深收得越多（和这个月收得最多的那天比）。点某一天看明细，也能补登那天一共收了多少。写“休”的是没出摊的日子，写“买”的是没出摊、只买了东西；空白的日子什么都没记，点一下可以补记。') +
-      '<small>买材料 ' + yuan(buy) + '</small></span><b class="up">' + yuan(total) + '</b></div>';
-
     $('calCard').innerHTML = html;
     if (state.view === 'bar') drawChart(R.days.filter(operated));
   }
 
-  // ---------- 柱状图（这个月每天的营收） ----------
+  // ---------- 柱状图（每天的营收） ----------
   function niceStep(span) {
     var raw = span / 4, p = Math.pow(10, Math.floor(Math.log10(raw)));
     var n = raw / p;
@@ -178,7 +211,7 @@
   function drawChart(list) {
     var box = $('chart');
     var days = list.slice().reverse();          // 从早到晚
-    if (!days.length) { box.innerHTML = '<div class="empty" style="padding:30px 0">这个月还没有出摊记录</div>'; return; }
+    if (!days.length) { box.innerHTML = '<div class="empty" style="padding:30px 0">这段时间还没有出摊记录</div>'; return; }
 
     var W = 340, H = 190, L = 44, Rr = 8, T = 22, B = 24;
     var pw = W - L - Rr, ph = H - T - B;
@@ -299,12 +332,9 @@
   function chev() { return '<span class="chev">' + ic('down', 18) + '</span>'; }
   function skuLabel(r) { return r.productName + (r.skuName && r.skuName !== '默认' ? '·' + r.skuName : ''); }
   function stockSold(r) { return Math.max(0, (Number(r.brought) || 0) - (Number(r.left) || 0)); }
-  function recsOfMonth(ym) {
-    return S.get().records.filter(function (r) { return !r.deleted && DTYPE[r.type] && r.date && r.date.slice(0, 7) === ym; });
-  }
-  function detailList(st) {
-    var ym = state.month, list = recsOfMonth(ym), td = A.bizToday(), thisMonth = td.slice(0, 7) === ym;
-    if (!list.length && !thisMonth) return '';
+  function detailList(st, rg) {
+    var td = A.bizToday(), list = S.get().records.filter(function (r) { return !r.deleted && DTYPE[r.type] && r.date && r.date >= rg.from && r.date <= rg.to; }), now = td >= rg.from && td <= rg.to;
+    if (!list.length && !now) return '';
     var byDay = {};
     list.forEach(function (r) { (byDay[r.date] = byDay[r.date] || []).push(r); });
     var dates = Object.keys(byDay).sort().reverse(), tripsBy = {};
@@ -315,9 +345,9 @@
       p.skus.slice().sort(function (a, b) { return a.priceFen - b.priceFen; }).forEach(function (k) { rank[k.id] = ri++; });
     });
     list.forEach(function (r) { if (r.type === 'sale' && rank[r.skuId] === undefined) rank[r.skuId] = ri++; });
-    var html = '<div class="sec" id="dayDetail"><span>' + Number(ym.slice(5)) + '月明细</span><small>点一笔能改、能删</small></div>';
+    var html = '<div class="sec" id="dayDetail"><span>' + (state.range === 'week' ? '这一周' : Number(rg.from.slice(5, 7)) + '月') + '明细</span><small>点一笔能改、能删</small></div>';
     // 今天还没记账，也放一张「今天」，免得以为今天的账不在这里
-    if (thisMonth && !byDay[td]) html += '<div class="card life-day biz-day today-day"><div class="ld-head"><span><b class="ld-today">今天</b>' + dateLabel(td) + '</span></div>' +
+    if (now && !byDay[td]) html += '<div class="card life-day biz-day today-day"><div class="ld-head"><span><b class="ld-today">今天</b>' + dateLabel(td) + '</span></div>' +
       '<p class="ld-empty">今天还没记账，记了就会出现在这里</p></div>';
     shown.forEach(function (date) {
       var rs = byDay[date].slice().sort(function (a, b) { return (b.at || b.ts || 0) - (a.at || a.ts || 0); });
@@ -481,23 +511,31 @@
     var bk = e.target.closest('[data-book]');
     if (bk) { if (bk.dataset.book !== state.book) { state.book = bk.dataset.book; render(); window.scrollTo(0, 0); } return; }
     if (e.target.closest('#goBackup')) { A.show('shop'); return; }
+    if (e.target.closest('#goTidy')) { window.Tidy.open(); return; }
     if (state.book !== 'biz') return;
     var r = e.target.closest('[data-r]');
-    if (r) { state.range = r.dataset.r; state.ysel = null; render(); return; }
-    var by = e.target.closest('[data-by]');
-    if (by && !by.disabled) { state.year = String(Number(state.year) + Number(by.dataset.by)); state.ysel = null; render(); return; }
+    if (r) {
+      if (r.dataset.r === state.range) return;
+      // 换成按周：看的是以前的月份，就从那个月最后一周看起
+      if (r.dataset.r === 'week') { var me = C.monthCells(state.month).to, tdy = A.today(); state.week = C.rangeOf('week', state.range === 'month' && me < tdy ? me : tdy).from; }
+      if (r.dataset.r === 'year' && state.range === 'month') state.year = state.month.slice(0, 4);
+      state.range = r.dataset.r; state.ysel = null; state.dn = 7; render(); return;
+    }
+    var pg = e.target.closest('[data-pg]');
+    if (pg && !pg.disabled) { turn(Number(pg.dataset.pg)); return; }
+    if (e.target.closest('#pickM')) {
+      window.Life.pickMonth({ cur: state.month, first: firstMonth(), last: A.today().slice(0, 7), cls: 'up', sum: revOf }, function (ym) { state.month = ym; state.dn = 7; render(); window.scrollTo(0, 0); });
+      return;
+    }
     var bm = e.target.closest('[data-bbm]');
     if (bm) { state.ysel = Number(bm.getAttribute('data-bbm')); render(); return; }
     var bg = e.target.closest('[data-bgo]');
     if (bg) {
-      state.range = 'month'; state.month = bg.dataset.bgo; state.view = 'cal'; render();
-      var cc = $('calCard'); if (cc) cc.scrollIntoView({ block: 'start' });
+      state.range = 'month'; state.month = bg.dataset.bgo; state.view = 'cal'; state.dn = 7; render(); window.scrollTo(0, 0);
       return;
     }
     var v = e.target.closest('[data-view]');
     if (v) { state.view = v.dataset.view; render(); return; }
-    var m = e.target.closest('[data-mon]');
-    if (m && !m.disabled) { state.month = C.shiftMonth(state.month, Number(m.dataset.mon)); state.dn = 7; render(); return; }
     var dy = e.target.closest('[data-day]');
     if (dy) { openDay(dy.dataset.day); return; }
     var rd = e.target.closest('[data-rday]');
@@ -515,7 +553,7 @@
   });
   // 用键盘（读屏）也能点开明细里的一行
   document.getElementById('page-ledger').addEventListener('keydown', function (e) {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.list-item.tap')) { e.preventDefault(); e.target.click(); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.list-item.tap, .rank-row.tap')) { e.preventDefault(); e.target.click(); }
   });
 
   window.Ledger = { render: render, openDay: openDay, book: function () { return state.book; }, setBook: function (b) { state.book = b; } };

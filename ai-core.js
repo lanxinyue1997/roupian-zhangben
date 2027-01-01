@@ -11,6 +11,7 @@
  */
 (function (root) {
   'use strict';
+  var K = (root && root.Check) || (typeof require === 'function' ? require('./check.js').Check : null);   // 一笔账换个地方要改哪几样
 
   var MAX_FEN = 1000000000;          // 1000 万元
   var MAX_BATCH = 200;               // 一次最多删 / 改这么多笔
@@ -161,6 +162,27 @@
     function patchOf(it, r) {
       var p = {}, bad = '', biz = r.type === 'sale' || r.type === 'extra', f, n;
       if (r.type === 'trip' || r.type === 'goal' || r.type === 'rest') return { bad: '这一条不能这样改' };
+      // 记错地方了，挪过去：stall 摊上买的 / home 家里的 / loan 借钱还钱。挪完再照新地方的规矩改别的
+      if (has(it.to)) {
+        if (r.type !== 'life' && r.type !== 'purchase') return { bad: '卖的、收的不能挪到别处' };
+        var text = typeof it.note === 'string' ? str(it.note, 40) : r.note || '', who = str(it.who, 12) || r.who || (K.whoFrom(text, []) || '');
+        if (it.to === 'loan') {
+          var lc = LOAN[it.cat] ? it.cat : LOAN[r.cat] && r.type === 'life' ? r.cat : '';
+          if (!lc) return { bad: '借还没分清是谁借谁' };
+          if (!who) return { bad: '借还要写是谁' };
+          p = K.toLoan(lc, who);
+        } else if (it.to === 'stall') {
+          text = text || r.sub || '';
+          if (!text) return { bad: '没写买了什么，不好挪到摊上' };
+          p = K.toStall(text, { oneTime: it.tool });
+        } else if (it.to === 'home') {
+          var hd = it.dir === 'in' || it.dir === 'out' ? it.dir : r.type === 'life' && r.dir === 'in' ? 'in' : 'out', hc = hd === 'in' ? inCats : outCats;
+          p = K.toHome(hc[it.cat] && !LOAN[it.cat] ? it.cat : 'other', hd, { sub: str(it.sub, 6) });
+          if (r.who && !text) p.note = r.who;
+        } else return { bad: '没说清要挪到哪' };
+        it = Object.assign({}, it); delete it.cat; delete it.who; delete it.tool; delete it.sub; if (it.to !== 'home') delete it.note;
+        r = Object.assign({}, r, p);
+      }
       if (has(it.qty)) {
         n = Number(it.qty);
         if (r.type !== 'sale') bad = '这一笔没有份数';
@@ -193,10 +215,11 @@
       }
       if (typeof it.note === 'string' && r.type !== 'sale' && r.type !== 'stock') p.note = str(it.note, 40);
       if (has(it.who) && r.type === 'life' && LOAN[r.cat]) p.who = str(it.who, 12);
+      if (typeof it.sub === 'string') { if (r.type === 'life' && !LOAN[r.cat]) p.sub = str(it.sub, 6) || undefined; else bad = '只有家里的账有小标签'; }
       if (typeof it.tool === 'boolean') { if (r.type === 'purchase') p.oneTime = it.tool; else bad = '只有买的东西能改成工具大件'; }
       if (has(it.cat)) {
         var cats = r.type === 'purchase' ? buyCats : r.type === 'life' && !LOAN[r.cat] ? (r.dir === 'in' ? inCats : outCats) : null;
-        if (cats && cats[it.cat]) p[r.type === 'purchase' ? 'category' : 'cat'] = it.cat;
+        if (cats && cats[it.cat]) { p[r.type === 'purchase' ? 'category' : 'cat'] = it.cat; if (r.sub && it.cat !== r.cat && typeof it.sub !== 'string') p.sub = undefined; }   // 换了分类，原来的小标签就不对了
         else if (cats) bad = '分类不对';
       }
       if (has(it.date)) {
@@ -385,7 +408,7 @@
           tool: typeof it.tool === 'boolean' ? it.tool : null, date: date, again: it.again === true });
       } else if (kind === 'life') {
         var dir = it.dir === 'in' ? 'in' : 'out', cats = dir === 'in' ? inCats : outCats;
-        out.items.push({ kind: 'life', dir: dir, cat: cats[it.cat] ? it.cat : 'other', amountFen: fen, note: note, date: date });
+        out.items.push({ kind: 'life', dir: dir, cat: cats[it.cat] ? it.cat : 'other', sub: str(it.sub, 6), amountFen: fen, note: note, date: date });
       } else if (kind === 'loan') {
         var who = str(it.who, 12);
         if (!LOAN[it.cat]) { out.skipped.push('借还没分清是谁借谁'); return; }
@@ -425,7 +448,9 @@
     '首页大字下面白色的「说一句，记账算账都行」就是你（小管家）。',
     '底部中间红色的「+」：手动记一笔。上面选「经营账本」或「生活账本」；经营账本里是「买东西」和「营收」，生活账本里是支出、收入、借还；用大键盘按钱数，点「今天」能换日子，最后点「完成」。',
     '底部「看板」：选近 7 天、近 30 天或全部，最上面直接写着什么时候、哪里、星期几收得最多，下面是一张一张的图，红色的就是最好的。',
-    '底部「账本」：日历上是每天收了多少，点某一天看详情，也能补登那天一共收了多少；往下翻是「几月明细」，点一笔能改、能删。右上能换成「生活账本」看家里的开销、借钱还钱。',
+    '底部「账本」：上面选按周、按月、按年、全部，旁边的箭头往前往后翻，点中间的月份能直接挑哪个月。日历上是每天收了多少，点某一天看详情，也能补登那天一共收了多少；往下翻是「几月明细」，点一笔能改、能删。右上能换成「生活账本」看家里的开销、借钱还钱：日历上是每天花了多少，点「钱花在哪了」里的一类能看每一笔。',
+    '小标签：在「+」的生活账本里，选了分类，键盘上面会有几个小标签（早饭、打车、学费），点一下就选上，可以不选；最后面的「＋」能自己加、自己删。',
+    '记错了地方：在账本里点那一笔，打开后点最上面的「生活账本／经营账本」，或者「支出／收入／借还」，就换过去了。账本觉得有几笔像是记错了，会在账本页最上面出一条黄色的提醒，点开能一笔一笔挪；也可以直接跟小管家说。',
     '底部「店铺」：点商品展开改名字、价格、规格；下面是备份和小管家的设置；早午晚市几点开始、出摊地点、成本占几成、开张投入、清空记录收在最下面的「更多设置」里，点一下展开。',
     '换手机：旧手机在「店铺」点「导出备份」，发到微信；新手机打开同一个网址，点「导入备份」选那个文件。小管家的钥匙不在备份里，要重新填。',
     '添加到桌面：用手机浏览器打开这个网址，点浏览器菜单里的「添加到主屏幕」或「添加到桌面」，以后点桌面图标就能进。每个浏览器的菜单位置不一样。',
@@ -451,7 +476,7 @@
         return (s.name && s.name !== '默认' ? s.name : p.name) + ' ' + yuanText(s.priceFen) + ' [sku=' + s.id + ']' + (s.id === ctx.mainSkuId ? '（主打）' : '');
       }).join('，') + ' [product=' + p.id + ']';
     }).join('\n');
-    function cats(list) { return list.map(function (c) { return c[1] + '=' + c[0]; }).join('，'); }
+    function cats(list) { return list.map(function (c) { return c[1] + '=' + c[0] + (c[2] && c[2].length ? '（' + c[2].join('、') + '）' : ''); }).join('，'); }
     var P = ctx.periods || {};
     var call = ctx.callName || '您';
     return [
@@ -471,7 +496,7 @@
       '店里卖的东西（货架；sku 是规格编号，product 是商品编号，记账、改价格都要用这里的编号）：',
       prods || '（还没有商品）',
       '',
-      '家里支出的分类（cat 用等号后面的编号）：' + cats(ctx.lifeOut),
+      '家里支出的分类（cat 用等号后面的编号，括号里是这一类的小标签 sub）：' + cats(ctx.lifeOut),
       '家里收入的分类：' + cats(ctx.lifeIn),
       '',
       '只回一个 JSON 对象，不要回别的：',
@@ -498,11 +523,12 @@
       '2. 摊上卖货：{"kind":"sale","sku":"规格编号","qty":份数,"period":"am|noon|pm|null","date":"..."}',
       '3. 另外多收的一笔（没点上的、卖了别的，加在点的上面）：{"kind":"income","amount":元,"period":"am|noon|pm|null","note":"","date":"..."}',
       '4. 摊上买东西：{"kind":"purchase","amount":元,"note":"买了什么","tool":true 或 false,"date":"..."}（锅、桌椅、车、招牌这种能用很久的 tool 写 true，会用完的写 false）',
-      '5. 家里的支出或收入：{"kind":"life","dir":"out|in","cat":"分类编号","amount":元,"note":"","date":"..."}',
+      '5. 家里的支出或收入：{"kind":"life","dir":"out|in","cat":"分类编号","sub":"小标签，用括号里有的，对不上就不写","amount":元,"note":"","date":"..."}',
       '6. 借钱还钱：{"kind":"loan","cat":"borrow(我借别人的)|repay(我还别人)|lend(别人借我的)|collect(别人还我)","who":"对方名字","amount":元,"date":"..."}',
       '改账（id 照抄下面账本里的编号；连着的可以写 "k12~k18"，好几笔写数组 ["k3","k12~k18"]）：',
       '7. 删：{"kind":"del","id":"编号"}；找回删掉的：{"kind":"restore","id":"编号"}',
-      '8. 改（只写要改的）：{"kind":"edit","id":"编号","qty":份数,"price":单价元,"sku":"改成哪个规格","amount":金额元,"note":"备注或买了什么","tool":true|false,"period":"am|noon|pm","time":"HH:MM","date":"...","cat":"家里的分类编号","who":"借还的人","total":true|false}（total：把补记的营业额改成当天一共收的，或者改回另外多收的）',
+      '8. 改（只写要改的）：{"kind":"edit","id":"编号","qty":份数,"price":单价元,"sku":"改成哪个规格","amount":金额元,"note":"备注或买了什么","tool":true|false,"period":"am|noon|pm","time":"HH:MM","date":"...","cat":"家里的分类编号","who":"借还的人","total":true|false}（total：把补记的营业额改成当天一共收的，或者改回另外多收的；家里的账还能改 "sub":"小标签"）',
+      '8b. 挪地方（记错账本了，不用删了重记）：{"kind":"edit","id":"编号","to":"loan|stall|home", ...}。to=loan 借钱还钱，要写 "cat":"lend|borrow|repay|collect" 和 "who":"对方名字"；to=stall 摊上买的，写 "note":"买了什么"、"tool":true|false；to=home 家里的，写 "dir":"out|in"、"cat":"家里的分类编号"、"sub"',
       '出摊：',
       '9. 现在出摊：{"kind":"open","place":"地点，可不写","start":"HH:MM，可不写"}；现在收摊：{"kind":"close","end":"HH:MM，可不写"}',
       '10. 改某一趟的时间、地点：{"kind":"trip","id":"编号","start":"HH:MM","end":"HH:MM","place":"地点"}；补一趟以前的：{"kind":"trip","date":"...","start":"HH:MM","end":"HH:MM","place":""}（收摊过了零点照写钟点就行；一趟其实是两趟，就先改原来那趟的收摊时间，再补一趟）',
@@ -529,7 +555,8 @@
       '- “早上”“上午”是早市，“中午”是午市，“晚上”“夜市”是晚市；没说时段 period 写 null。',
       '- 买菜、吃饭、交通、话费、孩子这些是家里的（life）；买肉、粉面、燃气这些做生意用的是摊上买东西（purchase）。分不清时按家里的记，并在 reply 里说一声记到家里了。',
       '- 说“刚才多点了一碗”“那个记错了删掉”：在账本里找最像的那一笔；有好几笔都像、分不清的，先问。',
-      '- 一次删、改超过 10 笔，账本会先列给长辈看，她点了「就这么办」才动；所以大改也可以直接放进 items，main 里说清楚要动什么。',
+      '- 一次删、改超过 10 笔，账本会先列给长辈看，一笔一笔可以打勾，她点了「就这么办」才动；所以大改也可以直接放进 items，main 里说清楚要动什么。',
+      '- “挪到借还”“这笔是摊上的”“分类错了”用 edit 的 to 或 cat 改，别删了重记。「像是记错地方的」里列了的，长辈说“都挪过去”就照着挪；缺名字的先问是谁。',
       '- 清空整本账、导入备份这两件你做不了，要长辈自己去「店铺」点，点之前先「导出备份」。导出备份也是在「店铺」点。除了这几件，不要说自己做不了。',
       '- 做了什么，main 里用一句话说清楚。每一件事都会出一张卡片，写着细节，记错了长辈可以点卡片上的「撤销」，所以 points 里不用把卡片上的再念一遍。',
       '- 长辈随口说了以后还用得上的事（肉多少钱一斤、一斤能做几碗、一碗成本几块、周几不出摊、谁管进货），用 remember 记下来，下次直接用；说变了就先 forget 旧的再记新的。下面「你记住的事」里有的不用再记。不记身份证、银行卡、密码、生病这些。',

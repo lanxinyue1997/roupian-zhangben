@@ -51,8 +51,8 @@
         return { id: p.id, name: p.name, unit: p.unit, mode: p.mode, skus: p.skus.map(function (s) { return { id: s.id, name: s.name, priceFen: s.priceFen }; }) };
       }),
       purchaseCats: A.buyCats().map(function (c) { return [c[0], c[1]]; }),
-      lifeOut: window.Life.cats('out').map(function (c) { return [c[0], c[1]]; }),
-      lifeIn: window.Life.cats('in').map(function (c) { return [c[0], c[1]]; }),
+      lifeOut: window.Life.cats('out').map(function (c) { return [c[0], c[1], window.Life.subsOf('out', c[0]).slice(0, 8)]; }),
+      lifeIn: window.Life.cats('in').map(function (c) { return [c[0], c[1], window.Life.subsOf('in', c[0]).slice(0, 8)]; }),
       allProductNames: st.products.map(function (p) { return p.name; }),
       facts: facts(), buyNames: A.buyTiles().use.concat(A.buyTiles().once).map(function (x) { return x[0]; }),
       callName: (cfg().callName || '').trim(), extra: (cfg().extra || '').trim(),
@@ -105,7 +105,7 @@
     function key(r) {
       if (ctx.byId[r.id]) return ctx.byId[r.id];
       var k = 'k' + (++ctx.kn);
-      ctx.recIds[k] = { id: r.id, type: r.type, date: r.date, dir: r.dir, cat: r.cat, total: !!r.total };
+      ctx.recIds[k] = { id: r.id, type: r.type, date: r.date, dir: r.dir, cat: r.cat, total: !!r.total, note: r.note || '', who: r.who || '', sub: r.sub || '' };
       return (ctx.byId[r.id] = k);
     }
     Object.keys(byDay).sort().reverse().forEach(function (date) {
@@ -153,6 +153,12 @@
       var ks = x.ids.map(function (id) { return ctx.byId[id]; }).filter(Boolean);
       return '- ' + x.text + (ks.length ? ' [' + ks.join(',') + ']' : '');
     }).join('\n');
+    // 像是记错了地方的（账本页那条黄色提醒说的也是这些）
+    var odd = window.Tidy.all().slice(0, 60).map(function (x) {
+      var r = rec(x.id), p = x.patch, k = ctx.byId[x.id]; if (!r || !k) return '';
+      return '- [' + k + '] ' + md(r.date) + ' ' + lineOf(r, st) + ' → ' + (x.del ? '同一天记了两遍，问问要不要删' : x.rule === 'loan' ? 'to=loan cat=' + p.cat + (p.who ? ' who=' + p.who : '，不知道是谁，要问') : x.rule === 'stall' ? 'to=stall' : x.rule === 'home' ? 'to=home cat=' + p.cat : x.rule === 'tool' ? 'tool=true' : 'cat=' + p.cat);
+    }).filter(Boolean).join('\n');
+    if (odd) ctx.audit = [ctx.audit, '像是记错地方的（箭头后面是该怎么改）：\n' + odd].filter(Boolean).join('\n');
   }
   function lookText(ctx, recs, st, look) {
     var live = recs.filter(function (r) {
@@ -304,7 +310,7 @@
     return history.slice(-10).map(function (m) {
       if (m.role === 'user') return '用户：' + (m.text || '');
       var did = (m.acts || []).filter(function (a) { return !a.undone; }).map(function (a) { return a.t === 'recs' ? a.title : a.label || ''; }).concat((m.ids || []).map(function (id) { var r = rec(id); return r && !r.deleted ? '记了 ' + cardInfo(r).title + ' ' + yuan(cardInfo(r).fen) : ''; })).filter(Boolean);
-      return '你：' + [m.main].concat(m.points || [], m.text).filter(Boolean).join('；') + (m.ask ? ' ' + m.ask : '') + (did.length ? '（已经做了：' + did.slice(0, 8).join('；') + '）' : '') + (m.pend && !m.pend.done ? '（列给用户看了，还没点「就这么办」）' : '');
+      return '你：' + [m.main].concat(m.points || [], m.text).filter(Boolean).join('；') + (m.ask ? ' ' + m.ask : '') + (did.length ? '（已经做了：' + did.slice(0, 8).join('；') + '）' : '') + (m.pend && !m.pend.done ? '（列给用户看了，还没点「就这么办」：' + (m.pend.rows ? m.pend.rows.slice(0, 12).map(function (x) { return x.a + '，' + x.b; }).join('；') + (m.pend.rows.length > 12 ? '……一共 ' + m.pend.rows.length + ' 笔' : '') : m.pend.lines.join('；')) + '）' : '');
     }).join('\n');
   }
   function ask(text, history, pic) {
@@ -389,6 +395,11 @@
   function diffText(r, patch) {
     var L = [], cat = function (k) { return r.type === 'purchase' ? A.catName(k) : window.Life.findCat('life', r.dir === 'in' ? 'in' : 'out', k)[1]; };
     function add(name, a, b) { if (a !== b) L.push((name ? name + ' ' : '') + a + ' → ' + b); }
+    var nr = Object.assign({}, r, patch);
+    if (nr.type !== r.type || C.isLoan(nr) !== C.isLoan(r) || (r.type === 'life' && nr.dir !== r.dir)) {   // 挪了地方：从哪到哪，一句说完
+      var f0 = cardInfo(r), f1 = cardInfo(nr);
+      return f0.book + ' → ' + f1.book + '「' + f1.title + '」' + ('amountFen' in patch && patch.amountFen !== r.amountFen ? '，' + yuan(r.amountFen) + ' → ' + yuan(patch.amountFen) : '');
+    }
     if ('qty' in patch) add('', r.qty + ' ' + A.unitOfProduct(r.productId), patch.qty + ' ' + A.unitOfProduct(patch.productId || r.productId));
     if ('skuId' in patch) add('', skuText(r), skuText(patch));
     if ('priceFen' in patch) add('单价', yuan(r.priceFen), yuan(patch.priceFen));
@@ -399,6 +410,7 @@
     if ('total' in patch) add('', r.total ? '当天总数' : '另外多收的', patch.total ? '当天总数' : '另外多收的');
     if ('category' in patch && !('note' in patch)) add('', cat(r.category), cat(patch.category));
     if ('cat' in patch) add('', cat(r.cat), cat(patch.cat));
+    if ('sub' in patch) add('小标签', r.sub || '没有', patch.sub || '没有');
     if ('session' in patch) add('', PER[r.session] || '', PER[patch.session]);
     if ('date' in patch) add('', dayText(r.date), dayText(patch.date));
     if ('at' in patch && patch.at) add('', r.noTime ? '没写钟点' : A.hhmm(r.at || r.ts), A.hhmm(patch.at));
@@ -412,21 +424,29 @@
   function countTouch(items) {
     return items.reduce(function (n, it) { return n + (it.kind === 'del' ? it.ids.length : it.kind === 'edit' ? it.list.length : 0); }, 0);
   }
-  /** 一次动很多笔：先写清楚要动什么，等她点「就这么办」 */
-  function planText(items) {
-    // 「12月7日 福鼎肉片汤·中碗，共 ¥156」；好几天的写「12月1日到12月7日」
-    function when(list) {
-      var ds = list.map(function (r) { return r.date; }).sort();
-      return dayText(ds[0]) + (ds[0] !== ds[ds.length - 1] ? '到' + dayText(ds[ds.length - 1]) : '') + ' ' + sumText(list);
-    }
-    return items.map(function (it) {
-      if (it.kind === 'del') return '删 ' + it.ids.length + ' 笔：' + when(it.ids.map(rec).filter(Boolean));
-      if (it.kind === 'edit') {
-        var r = rec(it.list[0].id);
-        return '改 ' + it.list.length + ' 笔：' + when(it.list.map(function (x) { return rec(x.id); }).filter(Boolean)) + (r ? '（' + diffText(r, it.list[0].patch) + (it.list.length > 1 ? ' 这样' : '') + '）' : '');
-      }
-      return '';
-    }).filter(Boolean);
+  /** 挪地方的账，超过 3 笔就先列出来 */
+  function needAsk(items) {
+    var mv = items.reduce(function (n, it) { return n + (it.kind === 'edit' ? it.list.filter(function (x) { var r = rec(x.id); return r && (x.patch.type && x.patch.type !== r.type || x.patch.dir || C.isLoan(Object.assign({}, r, x.patch)) !== C.isLoan(r)); }).length : 0); }, 0);
+    return countTouch(items) > ASK_OVER || mv > 3;
+  }
+  /** 一次动很多笔：一笔一笔列出来，能把不要动的勾掉，等她点「就这么办」。k = 第几件事|第几笔 */
+  function planRows(items) {
+    var out = [];
+    items.forEach(function (it, i) {
+      (it.kind === 'del' ? it.ids : it.kind === 'edit' ? it.list : []).forEach(function (x, j) {
+        var r = rec(it.kind === 'del' ? x : x.id); if (!r) return;
+        out.push({ k: i + '|' + j, a: dayText(r.date) + ' ' + short(r) + ' ' + yuan(r.type === 'sale' ? r.qty * r.priceFen : r.amountFen || 0), b: it.kind === 'del' ? '删掉' : diffText(r, x.patch) });
+      });
+    });
+    return out;
+  }
+  function planHtml(m, i) {
+    var p = m.pend, rows = p.rows, off = p.off || {};
+    if (!rows) return '<ul>' + p.lines.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';   // 旧版本留在聊天里的
+    if (p.done) return '<small class="muted">' + (p.done === 'no' ? rows.length + ' 笔都没动' : '动了 ' + rows.filter(function (x) { return !off[x.k]; }).length + ' 笔') + '</small>';
+    return '<div class="ai-pk">' + rows.map(function (x) {
+      return '<button type="button" role="checkbox" aria-checked="' + !off[x.k] + '" data-aipk="' + i + '|' + x.k + '"><i></i><span>' + esc(x.a) + '<small>' + esc(x.b) + '</small></span></button>';
+    }).join('') + '</div>';
   }
 
   /**
@@ -480,6 +500,7 @@
           break;
         case 'life':
           r = S.add({ type: 'life', date: it.date, dir: it.dir, cat: it.cat, amountFen: it.amountFen, note: it.note, via: 'ai' });
+          if (it.sub) S.update(r.id, { sub: it.sub });
           break;
         case 'loan':
           r = S.add({ type: 'life', date: it.date, dir: it.dir, cat: it.cat, amountFen: it.amountFen, note: '', who: it.who, via: 'ai' });
@@ -514,8 +535,8 @@
               Object.assign(patch, { at: at, noTime: undefined, session: patch.session || C.periodOf(at, st.periods), trip: tr ? tr.id : '' });
             }
             if (patch.total === undefined && 'total' in patch) Object.assign(patch, window.Stall.tripFields(patch.date || e.date));   // 总数改回「另外多收的」
-            if (patch.note !== undefined && e.type === 'purchase' && !patch.category) patch.category = C.guessCat(patch.note);
-            Object.keys(patch).forEach(function (k) { if (patch[k] === e[k] && patch[k] !== undefined) delete patch[k]; });
+            if (patch.note !== undefined && e.type === 'purchase' && !patch.category && !patch.type) patch.category = C.guessCat(patch.note);
+            Object.keys(patch).forEach(function (k) { if (patch[k] === e[k] && (patch[k] !== undefined || !(k in e))) delete patch[k]; });
             var df = diffText(e, patch);
             if (!Object.keys(patch).length) return;
             backs.push({ id: e.id, back: backOf(e, patch) });
@@ -523,6 +544,7 @@
             if (names.indexOf(short(e)) < 0) names.push(short(e));
             S.update(e.id, patch);
           });
+          if (backs.length) window.Tidy.see(backs.map(function (x) { return x.id; }));   // 刚照着改过的，查一查别再提
           if (!backs.length) { skipped.push('本来就是这样，没变'); break; }
           changed(backs.length === 1 ? '改了：' + names[0] : '改了 ' + backs.length + ' 笔', { icon: 'edit', sub: (backs.length === 1 ? dayText(one.date) + '，' : names.slice(0, 3).join('、') + (names.length > 3 ? ' 等' : '') + '；') + firstDiff, backs: backs });
           break;
@@ -728,7 +750,7 @@
       var t = { borrow: '借了 ' + who + ' 的钱', repay: '还了 ' + who + ' 的钱', lend: who + ' 借了我的钱', collect: who + ' 还了我的钱' }[r.cat];
       return { icon: lc[2], tone: lc[3], book: '借还', title: t, html: window.Life.loanHtml(r.cat, r.who), sub: '不计收支 · ' + dayText(r.date), fen: r.amountFen, isIn: r.dir === 'in', loan: true };
     }
-    return { icon: lc[2], tone: lc[3], book: '家里' + (r.dir === 'in' ? '收入' : '支出'), title: lc[1] + (r.note ? '·' + r.note : ''),
+    return { icon: lc[2], tone: lc[3], book: '家里' + (r.dir === 'in' ? '收入' : '支出'), title: lc[1] + (r.sub ? '·' + r.sub : '') + (r.note ? '·' + r.note : ''),
       sub: dayText(r.date), fen: r.amountFen, isIn: r.dir === 'in' };
   }
   function cardHtml(id, mi) {
@@ -765,6 +787,7 @@
     var st = A.settings(), ok = true, f, p;
     if (a.t === 'recs') {
       (a.backs || []).forEach(function (x) { putBack(x.id, x.back); });
+      if (a.backs) window.Tidy.see(a.backs.map(function (x) { return x.id; }), true);   // 改回去了，像记错的话还接着提
       (a.adds || []).forEach(function (id) { S.remove(id); });
       (a.dels || []).forEach(function (id) { S.restore(id); });
       if (a.goal) { st.goal = JSON.parse(a.goal); S.save(); }
@@ -901,8 +924,11 @@
       if (m.err || !m.main && !(m.points || []).length) inner += textHtml(m, i);
       var cards = (m.ids || []).map(function (id) { return cardHtml(id, i); }).concat((m.acts || []).map(function (a, ai) { return actHtml(a, i, ai); })).join('');
       if (cards) inner += '<div class="ai-recs">' + cards + '</div>';
-      if (m.pend) inner += '<div class="ai-plan"><b>' + (m.pend.done === 'no' ? '没动' : m.pend.done ? '照这样做了' : '要动的有点多，先看一眼') + '</b><ul>' + m.pend.lines.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
-        (m.pend.done ? '' : '<div class="inline2"><button type="button" class="btn btn-ghost" data-aino="' + i + '">先别动</button><button type="button" class="btn btn-red" data-aigo="' + i + '">就这么办</button></div>') + '</div>';
+      if (m.pend) {
+        var np = m.pend.rows ? m.pend.rows.filter(function (x) { return !(m.pend.off || {})[x.k]; }).length : 0;
+        inner += '<div class="ai-plan"><b>' + (m.pend.done === 'no' ? '没动' : m.pend.done ? '照这样做了' : '先看一眼，不要动的点掉勾') + '</b>' + planHtml(m, i) +
+          (m.pend.done ? '' : '<div class="inline2"><button type="button" class="btn btn-ghost" data-aino="' + i + '">先别动</button><button type="button" class="btn btn-red" data-aigo="' + i + '"' + (m.pend.rows && !np ? ' disabled' : '') + '>就这么办' + (np ? '（' + np + ' 笔）' : '') + '</button></div>') + '</div>';
+      }
       if (m.points && m.points.length) inner += pointsHtml(m.points);
       if (!m.err && (m.main || (m.points || []).length)) inner += textHtml(m, i);
       if (m.skipped && m.skipped.length) inner += '<div class="ai-bub warn">没记的：' + m.skipped.map(esc).join('；') + '</div>';
@@ -976,10 +1002,10 @@
     busy = true; renderBody();
     ask(text, history, pic).then(function (out) {
       busy = false;
-      var r = out.result, big = countTouch(r.items) > ASK_OVER, done = big ? { ids: [], acts: [], skipped: [] } : apply(r.items);
+      var r = out.result, big = needAsk(r.items), done = big ? { ids: [], acts: [], skipped: [] } : apply(r.items);
       var did = done.ids.length || done.acts.length;
       var m = { role: 'ai', main: r.main || (!r.reply && !r.points.length && did ? '好了' : ''), points: r.points, text: r.reply, ids: done.ids, acts: done.acts, skipped: r.skipped.concat(done.skipped), ask: r.ask, next: r.next };
-      if (big) m.pend = { items: packItems(r.items), lines: planText(r.items) };
+      if (big) m.pend = { items: packItems(r.items), rows: planRows(r.items), off: {} };
       if (!m.main && !m.points.length && !m.text && !did && !m.pend && !r.ask && !m.skipped.length) { m.text = '没听明白，再说一遍？'; m.next = [{ t: '你能帮我做什么' }]; }
       var c2 = cfg(); c2.msgs.push(m); saveCfg(c2);
       if ((m.ids.length || m.acts.length) && navigator.vibrate) navigator.vibrate(25);
@@ -1001,10 +1027,24 @@
     items.forEach(function (it) { (it.list || []).forEach(function (x) { Object.keys(x.patch).forEach(function (k) { if (x.patch[k] === '$del') x.patch[k] = undefined; }); }); });
     return items;
   }
+  /** 勾掉的那几笔拿走；一件事里的都勾掉了，这件事就不做 */
+  function dropOff(items, off) {
+    items.forEach(function (it, i) {
+      function keep(x, j) { return !off[i + '|' + j]; }
+      if (it.kind === 'del') it.ids = it.ids.filter(keep); else if (it.kind === 'edit') it.list = it.list.filter(keep);
+    });
+    return items.filter(function (it) { return it.kind === 'del' ? it.ids.length : it.kind === 'edit' ? it.list.length : true; });
+  }
+  function tick(i, k) {
+    var c = cfg(), m = c.msgs[i], body = $('aiBody'), box, top; if (!m || !m.pend || m.pend.done) return;
+    box = body.querySelector('.ai-pk'); top = [body.scrollTop, box ? box.scrollTop : 0];
+    m.pend.off = m.pend.off || {}; if (m.pend.off[k]) delete m.pend.off[k]; else m.pend.off[k] = 1;
+    saveCfg(c); renderBody(); body.scrollTop = top[0]; box = body.querySelector('.ai-pk'); if (box) box.scrollTop = top[1];
+  }
   function decide(i, yes) {
     var c = cfg(), m = c.msgs[i];
     if (!m || !m.pend || m.pend.done) return;
-    var d = yes ? apply(unpackItems(m.pend.items)) : null;
+    var d = yes ? apply(dropOff(unpackItems(m.pend.items), m.pend.off || {})) : null;
     c = cfg(); m = c.msgs[i];     // 做事的时候可能记住了新的事，重新拿一次再存
     m.pend.done = yes ? 'yes' : 'no';
     if (d) {
@@ -1085,6 +1125,7 @@
     }
     if (e.target.closest('[data-aimanual]')) { window.Life.open(); return; }
     if (e.target.closest('[data-aishot]')) { pickShot(); return; }
+    if ((b = e.target.closest('[data-aipk]'))) { var pk = b.dataset.aipk.split('|'); tick(Number(pk[0]), pk.slice(1).join('|')); return; }
     if ((b = e.target.closest('[data-aigo]'))) { decide(Number(b.dataset.aigo), true); return; }
     if ((b = e.target.closest('[data-aino]'))) { decide(Number(b.dataset.aino), false); return; }
     if ((b = e.target.closest('[data-airetry]'))) {
