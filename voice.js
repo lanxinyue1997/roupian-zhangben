@@ -5,12 +5,21 @@
 (function () {
   'use strict';
   var A = window.App, S = window.Store, P = window.Speech, $ = A.$;
-  var BOX = 'yanji-ear-1', PARTS = 9, MB = 54, MAX = 60;
-  var has = false, W = null, state = '', pct = 0, rest = null, jobs = {}, no = 0;   // state：'' 没开 / down 在下载 / load 在装 / ready 好了
+  var BOX = 'yanji-ear-1', TMP = 'yanji-ear-tmp', GO = 'yanji-ear-go', PARTS = 9, PART = 6000000, BIT = 200000, TOTAL = 53682629, MB = 54, MAX = 60;
+  var has = false, W = null, state = '', pct = 0, rest = null, jobs = {}, no = 0, lamp = null, gave = false;   // state：'' 没开 / down 在下载 / load 在装 / ready 好了
   var R = null;   // 正在录的这一段
 
   function able() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder && window.Worker && window.WebAssembly && window.DecompressionStream && window.ReadableStream && window.caches && (window.OfflineAudioContext || window.webkitOfflineAudioContext)); }
-  function check() { if (!window.caches) return Promise.resolve(false); return caches.has(BOX).then(function (h) { return h ? caches.open(BOX).then(function (c) { return c.keys(); }) : []; }).then(function (k) { return (has = k.length >= PARTS); }, function () { return false; }); }
+  function keys(n) { return caches.has(n).then(function (h) { return h ? caches.open(n).then(function (c) { return c.keys(); }) : []; }); }
+  /** 语音包齐了没；顺便算出已经下了多少（pct）。整份的在 yanji-ear-1，没下完的小截在 yanji-ear-tmp */
+  function check() {
+    if (!window.caches) return Promise.resolve(false);
+    return Promise.all([keys(BOX), keys(TMP)]).then(function (k) {
+      var full = {}, n = 0, m; k[0].forEach(function (r) { if ((m = /p(\d)\.bin$/.exec(r.url))) { full[m[1]] = true; n += +m[1] === PARTS - 1 ? TOTAL - PART * (PARTS - 1) : PART; } });
+      k[1].forEach(function (r) { if ((m = /p(\d)-\d+$/.exec(r.url)) && !full[m[1]]) n += BIT; });
+      if (state !== 'down') pct = Math.min(1, n / TOTAL); return (has = Object.keys(full).length >= PARTS);
+    }).catch(function () { return false; });
+  }
   function log(m) { S.logError({ ts: Date.now(), ver: A.VERSION, msg: '语音：' + m, where: '', page: 'ai' }); }
 
   // ---------- 认字的那位 ----------
@@ -20,8 +29,8 @@
     W = new Worker('voice/worker.js');
     W.onmessage = function (e) {
       var d = e.data;
-      if (d.p !== undefined) { pct = d.p; paint(); }
-      else if (d.down) { has = true; state = ''; paint(); load(); if ($('voD')) { A.closeSheet(); A.toast('好了，按住话筒说'); } else A.toast('语音包下好了'); mark(); }
+      if (d.p !== undefined) { pct = Math.max(pct, d.p); paint(); }
+      else if (d.down) { has = true; state = ''; want(false); light(false); paint(); load(); if ($('voD')) { A.closeSheet(); A.toast('好了，按住话筒说'); } else A.toast('语音包下好了'); mark(); }
       else if (d.ready) { state = 'ready'; flush(); idle(); }
       else if (d.text !== undefined) { var j = jobs[d.id]; delete jobs[d.id]; if (j) j.ok(d.text); idle(); }
       else if (d.err) fail(d.err, d.msg);
@@ -31,8 +40,12 @@
   }
   function fail(k, msg) {
     var was = state, open = !!$('voD'); log(k + ' ' + msg); off(); mark();
-    if (k === 'net' || k === 'full') { if (open) ask(k === 'full' ? '手机存满了，腾出 ' + MB + ' MB 再来' : '网断了。下好的不会丢，接着下就行'); else if (was === 'down') A.toast('语音包没下完，下次接着来'); return; }
-    if (k === 'bad') { has = false; caches.delete(BOX); A.toast('语音包坏了，要重新下一次', 4000); return; }
+    if (k === 'net' || k === 'full') {
+      light(false); if (k === 'full') want(false); else if (document.hidden) return;   // 熄着屏断的：不吵，亮了自己接着下
+      gave = true; var say = k === 'full' ? '手机存满了，腾出 ' + MB + ' MB 再来' : '网断了。下好的都留着，接着下就行';
+      if (open) ask(say); else if (was === 'down') A.toast(k === 'full' ? say : '语音包没下完，点话筒接着下'); return;
+    }
+    if (k === 'bad') { drop(); A.toast('语音包坏了，要重新下一次', 4000); return; }
     A.toast('这台手机跑不动，先用键盘上的话筒说', 5000);
   }
   function load() { if (state) return; state = 'load'; worker().postMessage({ do: 'load' }); }
@@ -47,21 +60,39 @@
   }
 
   // ---------- 第一次：下载 ----------
+  function want(y) { try { if (y) localStorage.setItem(GO, '1'); else localStorage.removeItem(GO); } catch (e) { /* 记不住就算了 */ } }
+  function wanted() { try { return localStorage.getItem(GO) === '1'; } catch (e) { return false; } }
+  /** 下载时别让屏幕自己熄：一熄屏，手机就不让网页下东西了 */
+  function light(on) {
+    if (!on) { if (lamp && lamp.release) lamp.release().catch(function () {}); lamp = null; return; }
+    if (lamp || document.hidden || !navigator.wakeLock) return; lamp = {};
+    navigator.wakeLock.request('screen').then(function (l) { if (state !== 'down') { l.release(); lamp = null; return; } lamp = l; l.addEventListener('release', function () { if (lamp === l) lamp = null; }); }, function () { lamp = null; });
+  }
+  function start() { off(); state = 'down'; gave = false; want(true); light(true); worker().postMessage({ do: 'down' }); mark(); }
+  /** 上次说了要下、没下完：接着来。fresh：网页是重新打开的，用流量时不自作主张 */
+  function resume(fresh) {
+    if (state || has || gave || !wanted() || !able()) return; var cn = navigator.connection; if (fresh && cn && cn.type === 'cellular') return;
+    check().then(function (ok) { if (ok) { want(false); return; } if (state || gave) return; start(); if (fresh) A.toast('语音包接着下，已有 ' + Math.floor(pct * 100) + '%'); });
+  }
   function ask(note) {
-    var ing = state === 'down';
-    A.openSheet('<div class="vo-s" id="voD">' + A.mascot(76) + '<h3>先让小管家听得懂话</h3><p>语音包约 ' + MB + ' MB，只下这一次<br>最好连着 Wi‑Fi</p><p class="vo-k">' + A.ic('lock', 17) + '声音只在这部手机里变成字，不会传出去</p>' +
-      '<div class="vo-p" id="voP"' + (ing ? '' : ' hidden') + '><span class="track"><i></i></span><b></b></div>' + (note ? '<p class="vo-e">' + A.esc(note) + '</p>' : '') +
-      '<div class="row2"><button class="btn btn-ghost big" id="voN">' + (ing ? '先停下' : '先不') + '</button><button class="btn btn-red big" id="voY">' + (ing ? '后台下着' : note ? '接着下' : '下载') + '</button></div></div>');
-    $('voN').onclick = function () { if (state === 'down') { off(); mark(); } A.closeSheet(); };
-    $('voY').onclick = function () { if (state === 'down') { A.closeSheet(); return; } off(); state = 'down'; pct = 0; worker().postMessage({ do: 'down' }); mark(); ask(); };
+    if (state !== 'down') { check().then(function (ok) { if (ok && !note) { A.toast('语音包是好的，按住话筒说'); return; } show(note); }); return; }
+    show(note);
+  }
+  function show(note) {
+    var ing = state === 'down', part = pct > 0;
+    A.openSheet('<div class="vo-s" id="voD">' + A.mascot(76) + '<h3>先让小管家听得懂话</h3><p>' + (ing ? '先别锁屏、别切走，停了会自己接着下' : '语音包约 ' + MB + ' MB，只下这一次<br>最好连着 Wi‑Fi') + '</p><p class="vo-k">' + A.ic('lock', 17) + '声音只在这部手机里变成字，不会传出去</p>' +
+      '<div class="vo-p" id="voP"' + (ing || part ? '' : ' hidden') + '><span class="track"><i></i></span><b></b></div>' + (note ? '<p class="vo-e">' + A.esc(note) + '</p>' : '') +
+      '<div class="row2"><button class="btn btn-ghost big" id="voN">' + (ing ? '不下了' : '先不') + '</button><button class="btn btn-red big" id="voY">' + (ing ? '收起来' : part ? '接着下' : '下载') + '</button></div></div>');
+    $('voN').onclick = function () { if (state === 'down') { off(); want(false); light(false); mark(); } A.closeSheet(); };
+    $('voY').onclick = function () { if (state === 'down') { A.closeSheet(); return; } start(); show(); };
     paint();
   }
   function paint() {
-    var t = Math.floor(pct * 100), p = $('voP'); if (p && state === 'down') { p.querySelector('i').style.width = Math.max(2, t) + '%'; p.querySelector('b').textContent = t + '%'; }
+    var t = Math.floor(pct * 100), p = $('voP'); if (p && (state === 'down' || pct > 0)) { p.querySelector('i').style.width = Math.max(2, t) + '%'; p.querySelector('b').textContent = t + '%'; }
     var g = $('aiSend'); if (g && state === 'down') g.style.setProperty('--p', t + '%');
   }
   function mark() { var g = $('aiSend'); if (g) g.classList.toggle('dl', state === 'down'); paint(); }
-  function drop() { off(); has = false; return caches.delete(BOX); }
+  function drop() { off(); has = false; pct = 0; want(false); light(false); return Promise.all([caches.delete(BOX), caches.delete(TMP)]); }
 
   // ---------- 录 ----------
   function begin(o) {
@@ -122,18 +153,18 @@
   var tap = function () {};   // 替她点一下话筒（首页那个红话筒用）
   /** b：按钮；on()：现在是不是话筒；ui：{ draw(状态), wave(高低, 秒) }；ok(字, 秒) */
   function bind(b, on, ui, ok) {
-    var hold = null;
-    function start() {
+    var hold = null; resume(true);
+    function talk() {
       if (!able()) { A.toast('这个浏览器录不了音。点输入框，用键盘上的话筒说', 5000); return false; }
       if (!has) { ask(); return false; }
       begin({ draw: ui.draw, wave: ui.wave, ok: ok, hold: true }); return true;
     }
-    tap = function () { if (!R && start()) { R.hold = false; ui.draw('open'); } };
+    tap = function () { if (!R && talk()) { R.hold = false; ui.draw('open'); } };
     b.addEventListener('contextmenu', function (e) { if (on()) e.preventDefault(); });
     b.addEventListener('pointerdown', function (e) {
       if (!on() || e.button) return; e.preventDefault(); hold = { y: e.clientY, t: Date.now(), up: false };
       if (R) { hold.end = true; return; }                       // 点过一下在录了：这一下是说完了
-      if (!start()) { hold = null; return; } try { b.setPointerCapture(e.pointerId); } catch (x) { /* 抓不住也能用 */ }
+      if (!talk()) { hold = null; return; } try { b.setPointerCapture(e.pointerId); } catch (x) { /* 抓不住也能用 */ }
     });
     b.addEventListener('pointermove', function (e) { if (!hold || hold.end || !R) return; var up = hold.y - e.clientY > 70; if (up !== hold.up) { hold.up = up; ui.draw(up ? 'up' : R.live ? 'on' : 'open'); } });
     function up(e) {
@@ -145,7 +176,11 @@
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
     b.addEventListener('click', function (e) { if (on() && e.detail === 0) { if (R) finish(); else tap(); } });   // 键盘、读屏
   }
-  document.addEventListener('visibilitychange', function () { if (document.hidden && R && R.live) cancel(); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { if (R && R.live) cancel(); return; }
+    gave = false; if (state === 'down') light(true); else resume();
+  });
+  window.addEventListener('online', function () { gave = false; resume(); });
   check();
   window.Voice = { able: able, tap: function () { tap(); }, check: check, has: function () { return has; }, bind: bind, cancel: cancel, rest: function () { cancel(); if (state !== 'down') off(); }, drop: drop, ask: ask, MB: MB, busy: function () { return !!R; }, hold: function () { return !!(R && R.hold); }, mark: mark };
 })();
